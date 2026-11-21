@@ -4,6 +4,7 @@
 #ifndef KERYTHING_INDEXCONTROLLER_H
 #define KERYTHING_INDEXCONTROLLER_H
 
+#include <atomic>
 #include <execution>
 #include <functional>
 #include <iostream>
@@ -11,6 +12,7 @@
 #include <optional>
 #include <QDir>
 #include <QDateTime>
+#include <QtCore/qlogging.h>
 #include <QObject>
 #include <QStringList>
 #include <shared_mutex>
@@ -2185,37 +2187,83 @@ public:
             return &it->second;
         }
 
-        [[nodiscard]] std::string getFullPath(const uint32_t recordIdx) const {
+        static void reportInvalidParentChain()
+        {
+            static std::atomic<uint64_t> failures{0};
+            const uint64_t count = failures.fetch_add(1, std::memory_order_relaxed) + 1;
+            // Report the first failure and successive powers of two.
+            if (count != 0 && (count & (count - 1)) == 0) {
+                qWarning("Kerything: invalid parent chain (cumulative hits: %llu)",
+                         static_cast<unsigned long long>(count));
+            }
+        }
+
+        template<typename Visit>
+        [[nodiscard]] bool walkParentChain(uint32_t current, Visit visit) const
+        {
+            // Compare against a checkpoint at exponentially increasing intervals.
+            // This detects cycles in one pass without a visited set.
+            uint32_t checkpoint = current;
+            uint64_t interval = 1;
+            uint64_t steps = 0;
+
+            while (current != 0xFFFFFFFF) {
+                if (current >= fileRecords.size() || isDeletedRecord(current) ||
+                    !visit(current)) {
+                    reportInvalidParentChain();
+                    return false;
+                }
+
+                const FileRecord& record = fileRecords[current];
+                const uint32_t next = record.parentRecordIdx;
+                if (next == current && (record.flags & FileRecord_IsDir) != 0 &&
+                    record.fsIndex == record.parentFsIndex) {
+                    const auto ns = namespaceForRecord(current);
+                    if (ns.fsNamespace == ns.parentFsNamespace) {
+                        return true;
+                    }
+                }
+
+                if (next == checkpoint) {
+                    reportInvalidParentChain();
+                    return false;
+                }
+
+                if (++steps == interval) {
+                    checkpoint = next;
+                    interval *= 2;
+                    steps = 0;
+                }
+                current = next;
+            }
+            return true;
+        }
+
+        [[nodiscard]] std::optional<std::string> getFullPath(uint32_t recordIdx) const
+        {
             std::vector<uint32_t> chain;
-            uint32_t current = recordIdx;
             size_t totalLength = 0;
 
             static constexpr std::string_view rootPath = "/";
-            static constexpr std::string_view oneDot = ".";
-            static constexpr std::string_view twoDots = "..";
+            const bool valid = walkParentChain(recordIdx, [&](uint32_t current) {
+                const FileRecord& record = fileRecords[current];
+                const size_t offset = record.nameOffset;
+                if (offset > stringPool.size() || record.nameLen > stringPool.size() - offset) {
+                    return false;
+                }
+                if (record.nameLen == 0) {
+                    return true;
+                }
 
-            // 1. Identify the chain of parents that need resolving
-            // STOP if we hit:
-            // - The root marker (0xFFFFFFFF)
-            // - A record that points to itself (some filesystems do this)
-            while (current != 0xFFFFFFFF) {
-                const auto& r = fileRecords[current];
-                std::string_view name(&stringPool[r.nameOffset], r.nameLen);
-
-                // Only count length if it's not a dot-entry and not blank
-                if (name != oneDot && name != twoDots && !name.empty()) {
+                const std::string_view name(stringPool.data() + offset, record.nameLen);
+                if (name != "." && name != "..") {
                     chain.push_back(current);
-                    totalLength += 1; // For the "/" separator
-                    totalLength += r.nameLen;
+                    totalLength += 1 + record.nameLen;
                 }
-
-                uint32_t next = r.parentRecordIdx;
-
-                if (next == current) {
-                    break; // Self-reference safety
-                }
-
-                current = next;
+                return true;
+            });
+            if (!valid) {
+                return std::nullopt;
             }
 
             if (chain.empty()) {
@@ -2595,6 +2643,7 @@ private:
     static bool updateRecordIdentityFromLiveUpdateOperation(
         DeviceIndex& deviceIndex,
         uint32_t recordIdx,
+        uint32_t parentRecordIdx,
         const LiveUpdateOperation& operation
     );
     static UpsertApplyResult applyUpsertOperation(

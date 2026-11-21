@@ -4375,6 +4375,28 @@ IndexController::LiveUpdateApplyResult IndexController::applyLiveUpdateOperation
                         }
                     }
 
+                    const bool selfParent = pendingUpsert.inode == pendingUpsert.parentInode &&
+                        (!useNamespaces || pendingUpsert.fsNamespace == pendingUpsert.parentFsNamespace);
+                    const auto destinationParent = useNamespaces
+                        ? targetIndex->directoryRecordIdxForNamespacedFsIndex(
+                              pendingUpsert.parentFsNamespace, pendingUpsert.parentInode)
+                        : targetIndex->directoryRecordIdxForFsIndex(pendingUpsert.parentInode);
+
+                    if (selfParent) {
+                        DeviceIndex::reportInvalidParentChain();
+                    }
+
+                    if (selfParent || (destinationParent && !targetIndex->walkParentChain(
+                            *destinationParent, [&](uint32_t ancestor) {
+                                return ancestor != recordIdx;
+                            }))) {
+                        // Keep both records intact and stop the paired upsert from
+                        // applying the same invalid move through the fallback path.
+                        consumedUpserts[matchingUpsertIdx] = 1;
+                        ++result.needsRescan;
+                        continue;
+                    }
+
                     if (existingDestination && *existingDestination != recordIdx) {
                         ++markDeletedTreeCalls;
 
@@ -4400,9 +4422,10 @@ IndexController::LiveUpdateApplyResult IndexController::applyLiveUpdateOperation
                         }
                     }
 
-                    if (updateRecordIdentityFromLiveUpdateOperation(
+                    if (destinationParent && updateRecordIdentityFromLiveUpdateOperation(
                             *targetIndex,
                             recordIdx,
+                            *destinationParent,
                             pendingUpsert
                     )) {
                         consumedUpserts[matchingUpsertIdx] = 1;
@@ -7443,6 +7466,7 @@ void IndexController::logChildLookupMissDiagnostic(
 bool IndexController::updateRecordIdentityFromLiveUpdateOperation(
     DeviceIndex& deviceIndex,
     uint32_t recordIdx,
+    uint32_t parentRecordIdx,
     const LiveUpdateOperation& operation)
 {
     if (recordIdx >= deviceIndex.fileRecords.size()) {
@@ -7478,28 +7502,6 @@ bool IndexController::updateRecordIdentityFromLiveUpdateOperation(
         operation.inode,
         operation.parentInode
     );
-
-    uint32_t parentRecordIdx = 0xFFFFFFFF;
-
-    if (operation.parentInode != operation.inode ||
-        (useNamespaces && operation.parentFsNamespace != operation.fsNamespace)) {
-        std::optional<uint32_t> parentRecord;
-
-        if (useNamespaces) {
-            parentRecord = deviceIndex.directoryRecordIdxForNamespacedFsIndex(
-                operation.parentFsNamespace,
-                operation.parentInode
-            );
-        } else {
-            parentRecord = deviceIndex.directoryRecordIdxForFsIndex(operation.parentInode);
-        }
-
-        if (!parentRecord) {
-            return false;
-        }
-
-        parentRecordIdx = *parentRecord;
-    }
 
     const QByteArray nameUtf8 = operation.name.toUtf8();
     if (nameUtf8.isEmpty()) {
@@ -9187,45 +9189,43 @@ std::vector<IndexController::RecordHandle> IndexController::sortSearchResults(
                 }
 
                 const auto& record = device->fileRecords[handle.recordIdx];
-                const std::string parentPath =
-                    device->getFullPath(record.parentRecordIdx);
+                const auto parentPath = device->getFullPath(record.parentRecordIdx);
+                if (!parentPath) {
+                    continue;
+                }
 
                 if (handle.mountPointIdx != RecordHandle::NoMountPoint &&
                     handle.mountPointIdx < static_cast<uint8_t>(device->mountPoints.size())) {
                     key.pathKey = device->mountedPathForMountPointIndex(
                         static_cast<int>(handle.mountPointIdx),
-                        parentPath
+                        *parentPath
                     ).toStdString();
                 } else {
-                    key.pathKey = parentPath;
+                    key.pathKey = *parentPath;
                 }
 
                 key.valid = true;
             }
         }
 
-        auto lessByIndex = [&](uint32_t lhs, uint32_t rhs) {
+        const bool descending = (sortOrder != Qt::AscendingOrder);
+
+        sortOrderIndices([&](uint32_t lhs, uint32_t rhs) {
             const auto& a = keys[lhs];
             const auto& b = keys[rhs];
 
-            if (!a.valid || !b.valid) {
-                return handleLess(results[lhs], results[rhs]);
+            if (a.valid != b.valid) {
+                return a.valid;
             }
 
             if (a.pathKey != b.pathKey) {
-                return a.pathKey < b.pathKey;
+                return descending ? (b.pathKey < a.pathKey) : (a.pathKey < b.pathKey);
             }
 
-            return handleLess(results[lhs], results[rhs]);
-        };
-
-        if (sortOrder == Qt::AscendingOrder) {
-            sortOrderIndices(lessByIndex);
-        } else {
-            sortOrderIndices([&](uint32_t lhs, uint32_t rhs) {
-                return lessByIndex(rhs, lhs);
-            });
-        }
+            return descending
+                ? handleLess(results[rhs], results[lhs])
+                : handleLess(results[lhs], results[rhs]);
+        });
     } else if (column == SearchResultColumn::Size ||
                column == SearchResultColumn::DateModified) {
         scratch.numericKeys.clear();

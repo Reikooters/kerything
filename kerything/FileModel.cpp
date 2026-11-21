@@ -109,6 +109,17 @@ namespace {
                mount.btrfsRootId == namespaceEntry.fsNamespace;
     }
 
+    bool hasValidRecordName(
+        const IndexController::DeviceIndex& deviceIndex,
+        const uint32_t recordIdx,
+        const FileRecord& record
+    ) {
+        const std::size_t offset = record.nameOffset;
+        return !deviceIndex.isDeletedRecord(recordIdx) &&
+               offset <= deviceIndex.stringPool.size() &&
+               record.nameLen <= deviceIndex.stringPool.size() - offset;
+    }
+
     QString mountedFullPathForHandle(
         const IndexController::DeviceIndex& deviceIndex,
         const IndexController::RecordHandle& handle,
@@ -118,7 +129,7 @@ namespace {
             return {};
         }
 
-        if (record.nameOffset + record.nameLen > deviceIndex.stringPool.size()) {
+        if (!hasValidRecordName(deviceIndex, handle.recordIdx, record)) {
             return {};
         }
 
@@ -131,12 +142,15 @@ namespace {
         }
 
         const QString fileName = QString::fromUtf8(
-            &deviceIndex.stringPool[record.nameOffset],
+            deviceIndex.stringPool.data() + record.nameOffset,
             record.nameLen
         );
 
-        const std::string parentPath = deviceIndex.getFullPath(record.parentRecordIdx);
-        const QString mountedParentPath = mountedPathForHandle(deviceIndex, handle, parentPath);
+        const auto parentPath = deviceIndex.getFullPath(record.parentRecordIdx);
+        if (!parentPath) {
+            return {};
+        }
+        const QString mountedParentPath = mountedPathForHandle(deviceIndex, handle, *parentPath);
 
         return QDir::cleanPath(mountedParentPath + QStringLiteral("/") + fileName);
     }
@@ -895,7 +909,7 @@ QVariant FileModel::data(const QModelIndex &index, int role) const {
 
             const FileRecord &rec = deviceIndex->fileRecords[handle.recordIdx];
 
-            if (rec.nameOffset + rec.nameLen > deviceIndex->stringPool.size()) {
+            if (!hasValidRecordName(*deviceIndex, handle.recordIdx, rec)) {
                 return {};
             }
 
@@ -907,12 +921,15 @@ QVariant FileModel::data(const QModelIndex &index, int role) const {
 
             if (role == Qt::ToolTipRole) {
                 const QString fileName = QString::fromUtf8(
-                    &deviceIndex->stringPool[rec.nameOffset],
+                    deviceIndex->stringPool.data() + rec.nameOffset,
                     rec.nameLen
                 );
 
-                const std::string parentPath = deviceIndex->getFullPath(rec.parentRecordIdx);
-                return resultToolTip(*deviceIndex, handle, rec, parentPath, fileName);
+                const auto parentPath = deviceIndex->getFullPath(rec.parentRecordIdx);
+                if (!parentPath) {
+                    return QStringLiteral("Path unavailable");
+                }
+                return resultToolTip(*deviceIndex, handle, rec, *parentPath, fileName);
             }
 
             // DecorationRole provides the icon shown next to the filename/path.
@@ -927,7 +944,7 @@ QVariant FileModel::data(const QModelIndex &index, int role) const {
                 }
 
                 const QString fileName = QString::fromUtf8(
-                    &deviceIndex->stringPool[rec.nameOffset],
+                    deviceIndex->stringPool.data() + rec.nameOffset,
                     rec.nameLen
                 );
 
@@ -950,11 +967,13 @@ QVariant FileModel::data(const QModelIndex &index, int role) const {
 
             switch (index.column()) {
                 case SearchResultColumn::Name: // Name: Extracted directly from the string pool
-                    return QString::fromUtf8(&deviceIndex->stringPool[rec.nameOffset], rec.nameLen);
+                    return QString::fromUtf8(deviceIndex->stringPool.data() + rec.nameOffset, rec.nameLen);
 
                 case SearchResultColumn::Path: { // Path: Resolved from the directory map and current mount/virtual volume
-                    const std::string parentPath = deviceIndex->getFullPath(rec.parentRecordIdx);
-                    return mountedPathForHandle(*deviceIndex, handle, parentPath);
+                    const auto parentPath = deviceIndex->getFullPath(rec.parentRecordIdx);
+                    return parentPath
+                        ? mountedPathForHandle(*deviceIndex, handle, *parentPath)
+                        : QStringLiteral("Path unavailable");
                 }
 
                 case SearchResultColumn::Size: // Size: Formatted according to the user's locale
@@ -1161,12 +1180,12 @@ std::optional<PreviewMetadata> FileModel::previewMetadataForRow(const int row) c
 
             const FileRecord& rec = deviceIndex->fileRecords[handle.recordIdx];
 
-            if (rec.nameOffset + rec.nameLen > deviceIndex->stringPool.size()) {
+            if (!hasValidRecordName(*deviceIndex, handle.recordIdx, rec)) {
                 return std::nullopt;
             }
 
             const QString fileName = QString::fromUtf8(
-                &deviceIndex->stringPool[rec.nameOffset],
+                deviceIndex->stringPool.data() + rec.nameOffset,
                 rec.nameLen
             );
 
@@ -1177,8 +1196,11 @@ std::optional<PreviewMetadata> FileModel::previewMetadataForRow(const int row) c
             }
 
             if (displayPath.isEmpty()) {
-                const std::string indexedPath = deviceIndex->getFullPath(handle.recordIdx);
-                displayPath = mountedPathForHandle(*deviceIndex, handle, indexedPath);
+                const auto indexedPath = deviceIndex->getFullPath(handle.recordIdx);
+                if (!indexedPath) {
+                    return std::nullopt;
+                }
+                displayPath = mountedPathForHandle(*deviceIndex, handle, *indexedPath);
             }
 
             return PreviewMetadata{

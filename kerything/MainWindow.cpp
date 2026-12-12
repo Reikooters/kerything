@@ -1469,8 +1469,21 @@ bool MainWindow::hideEmptySearchResults(const QString& text) const
            effectiveSearchQuery(text).trimmed().isEmpty();
 }
 
+void MainWindow::updateWindowTitle(const QString& text)
+{
+    const QString trimmedText = text.trimmed();
+
+    if (trimmedText.isEmpty()) {
+        setWindowTitle(QStringLiteral("Kerything"));
+        return;
+    }
+
+    setWindowTitle(QStringLiteral("%1 - Kerything").arg(trimmedText));
+}
+
 void MainWindow::scheduleSearch(const QString& text)
 {
+    updateWindowTitle(text);
     searchDebounceTimer_.stop();
 
     const auto preference = controller_
@@ -1503,6 +1516,8 @@ void MainWindow::scheduleSearch(const QString& text)
 }
 
 void MainWindow::updateSearch(const QString &text) {
+    updateWindowTitle(text);
+
     // Explicit searches, such as filter changes, replace pending typing searches.
     searchDebounceTimer_.stop();
 

@@ -479,6 +479,11 @@ public:
         std::vector<uint32_t> childRecordOffsets;
         std::vector<uint32_t> childRecordRefs;
         std::vector<ParentRecordRef> liveParentRecordRefs;
+
+        // Entries before this boundary are sorted by parentRecordIdx, then
+        // recordIdx. Entries appended during a batch form an unsorted tail.
+        std::size_t sortedLiveParentRecordRefCount = 0;
+
         bool childRecordIndexBuilt = false;
         std::size_t childRecordIndexLiveDeltaEntries = 0;
 
@@ -905,6 +910,7 @@ public:
             childRecordOffsets.clear();
             childRecordRefs.clear();
             liveParentRecordRefs.clear();
+            sortedLiveParentRecordRefCount = 0;
             childRecordIndexBuilt = false;
             childRecordIndexLiveDeltaEntries = 0;
         }
@@ -914,6 +920,7 @@ public:
             childRecordOffsets.clear();
             childRecordRefs.clear();
             liveParentRecordRefs.clear();
+            sortedLiveParentRecordRefCount = 0;
             childRecordIndexLiveDeltaEntries = 0;
 
             if (fileRecords.empty()) {
@@ -995,23 +1002,23 @@ public:
 
         void sortAndDeduplicateLiveParentRecordRefs()
         {
-            if (liveParentRecordRefs.size() < 2) {
-                return;
+            if (liveParentRecordRefs.size() >= 2) {
+                std::sort(liveParentRecordRefs.begin(), liveParentRecordRefs.end());
+
+                liveParentRecordRefs.erase(
+                    std::unique(
+                        liveParentRecordRefs.begin(),
+                        liveParentRecordRefs.end(),
+                        [](const ParentRecordRef& lhs, const ParentRecordRef& rhs) {
+                            return lhs.parentRecordIdx == rhs.parentRecordIdx &&
+                                   lhs.recordIdx == rhs.recordIdx;
+                        }
+                    ),
+                    liveParentRecordRefs.end()
+                );
             }
 
-            std::sort(liveParentRecordRefs.begin(), liveParentRecordRefs.end());
-
-            liveParentRecordRefs.erase(
-                std::unique(
-                    liveParentRecordRefs.begin(),
-                    liveParentRecordRefs.end(),
-                    [](const ParentRecordRef& lhs, const ParentRecordRef& rhs) {
-                        return lhs.parentRecordIdx == rhs.parentRecordIdx &&
-                               lhs.recordIdx == rhs.recordIdx;
-                    }
-                ),
-                liveParentRecordRefs.end()
-            );
+            sortedLiveParentRecordRefCount = liveParentRecordRefs.size();
         }
 
         template <typename Fn>
@@ -1022,11 +1029,9 @@ public:
             }
 
             /*
-             * childRecordOffsets is the full-index CSR snapshot from the last
-             * rebuild. Live updates can append fileRecords afterwards, so the
-             * offsets vector may be smaller than fileRecords.size() + 1. The CSR
-             * slice is still valid for parent records that existed when it was
-             * built; live-appended child edges are covered by liveParentRecordRefs.
+             * The CSR snapshot covers parents present at its last rebuild.
+             * Live edges, including edges for newly appended parents, are
+             * represented separately in liveParentRecordRefs.
              */
             if (childRecordIndexBuilt &&
                 parentRecordIdx + 1 < childRecordOffsets.size()) {
@@ -1044,14 +1049,15 @@ public:
                 return;
             }
 
-            const auto searchKey = ParentRecordRef{
-                parentRecordIdx,
-                0
-            };
+            const auto sortedEnd =
+                liveParentRecordRefs.begin() +
+                static_cast<std::ptrdiff_t>(sortedLiveParentRecordRefCount);
+
+            const ParentRecordRef searchKey{parentRecordIdx, 0};
 
             const auto range = std::equal_range(
                 liveParentRecordRefs.begin(),
-                liveParentRecordRefs.end(),
+                sortedEnd,
                 searchKey,
                 [](const ParentRecordRef& lhs, const ParentRecordRef& rhs) {
                     return lhs.parentRecordIdx < rhs.parentRecordIdx;
@@ -1060,6 +1066,17 @@ public:
 
             for (auto it = range.first; it != range.second; ++it) {
                 fn(it->recordIdx);
+            }
+
+            /*
+             * Appends and identity changes can add edges between lookups in
+             * the same batch. Binary search cannot be used on this tail.
+             * Callers continue to filter tombstones and stale parent edges.
+             */
+            for (auto it = sortedEnd; it != liveParentRecordRefs.end(); ++it) {
+                if (it->parentRecordIdx == parentRecordIdx) {
+                    fn(it->recordIdx);
+                }
             }
         }
 

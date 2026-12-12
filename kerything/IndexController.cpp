@@ -7228,6 +7228,28 @@ std::optional<uint32_t> IndexController::findLiveEntryRecordByParentFsIndexAndNa
 
     const bool useNamespaces = deviceIndex.hasFileRecordNamespaces();
 
+    /*
+     * Callers reach this helper after a child-index lookup has missed.
+     * With a built child index and a resolved parent, that miss is
+     * authoritative: the CSR snapshot plus the live delta cover its children.
+     *
+     * Keep the full-record fallback only for unavailable child indexes or
+     * unresolved parents, where records may have no usable parentRecordIdx.
+     */
+    if (deviceIndex.childRecordIndexBuilt) {
+        const std::optional<uint32_t> parentRecordIdx =
+            useNamespaces
+                ? deviceIndex.directoryRecordIdxForNamespacedFsIndex(
+                    parentFsNamespace,
+                    parentInode
+                )
+                : deviceIndex.directoryRecordIdxForFsIndex(parentInode);
+
+        if (parentRecordIdx) {
+            return std::nullopt;
+        }
+    }
+
     for (uint32_t recordIdx = 0;
          recordIdx < static_cast<uint32_t>(deviceIndex.fileRecords.size());
          ++recordIdx) {

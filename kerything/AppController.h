@@ -70,6 +70,7 @@ public:
     [[nodiscard]] bool showInFileManagerOnPathDoubleClick() const;
     [[nodiscard]] bool showHighlightedSearchTerms() const;
     [[nodiscard]] bool showFiltersDropdown() const;
+    [[nodiscard]] bool showSearchTextInWindowTitles() const;
     [[nodiscard]] bool showPreviewPane() const;
     [[nodiscard]] SearchInteractionPreferences searchInteraction() const;
     [[nodiscard]] bool carryFilterToNewWindows() const;
@@ -89,6 +90,7 @@ Q_SIGNALS:
     void indexesChanged();
     void autoRefreshResultsForLiveUpdatesChanged(bool enabled);
     void showFiltersDropdownChanged(bool enabled);
+    void windowTitlePreferenceChanged();
     void showPreviewPaneChanged(bool enabled);
     void searchInteractionChanged();
 

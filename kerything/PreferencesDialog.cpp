@@ -2924,6 +2924,37 @@ QWidget* PreferencesDialog::createInterfacePage()
     auto* layout = new QVBoxLayout(content);
     layout->setContentsMargins(0, 0, 0, 0);
 
+    auto* windowTitleGroup = new QGroupBox(QStringLiteral("Window title"), content);
+    auto* windowTitleLayout = new QVBoxLayout(windowTitleGroup);
+
+    showSearchTextInWindowTitlesCheckBox_ = new QCheckBox(
+        QStringLiteral("Show search text in window titles"),
+        windowTitleGroup
+    );
+    showSearchTextInWindowTitlesCheckBox_->setChecked(preferences_.showSearchTextInWindowTitles());
+    showSearchTextInWindowTitlesCheckBox_->setToolTip(
+        QStringLiteral(
+            "When enabled, the current search text is shown in the window's title.\n"
+            "Disable this to keep search text out of window titles."
+        )
+    );
+
+    auto* windowTitleDescription = new QLabel(
+        QStringLiteral(
+            "Show search text in window titles to help distinguish windows in the task switcher."
+        ),
+        windowTitleGroup
+    );
+    windowTitleDescription->setWordWrap(true);
+
+    windowTitleLayout->addWidget(showSearchTextInWindowTitlesCheckBox_);
+    windowTitleLayout->addWidget(windowTitleDescription);
+    layout->addWidget(windowTitleGroup);
+
+    connect(showSearchTextInWindowTitlesCheckBox_, &QCheckBox::toggled, this, [this]() {
+        updateApplyButtonEnabled();
+    });
+
     auto* filtersGroup = new QGroupBox(QStringLiteral("Filters"), content);
     auto* filtersLayout = new QVBoxLayout(filtersGroup);
 
@@ -4814,6 +4845,12 @@ bool PreferencesDialog::hasInterfaceChanges() const
             preferences_.showHighlightedSearchTerms();
     }
 
+    if (showSearchTextInWindowTitlesCheckBox_) {
+        changed = changed ||
+            showSearchTextInWindowTitlesCheckBox_->isChecked() !=
+            preferences_.showSearchTextInWindowTitles();
+    }
+
     if (showFiltersDropdownCheckBox_) {
         changed = changed ||
             showFiltersDropdownCheckBox_->isChecked() !=
@@ -4990,6 +5027,15 @@ bool PreferencesDialog::applyChanges()
     }
 
     if (interfaceChanged) {
+        if (showSearchTextInWindowTitlesCheckBox_ &&
+            showSearchTextInWindowTitlesCheckBox_->isChecked() !=
+            preferences_.showSearchTextInWindowTitles()) {
+            preferences_.setShowSearchTextInWindowTitles(
+                showSearchTextInWindowTitlesCheckBox_->isChecked()
+            );
+            Q_EMIT windowTitlePreferenceApplied();
+        }
+
         if (defaultSortColumnComboBox_) {
             preferences_.setDefaultSortColumn(
                 defaultSortColumnComboBox_->currentData().toInt()

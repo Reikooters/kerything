@@ -1464,6 +1464,9 @@ void AppController::showPreferencesDialog(PreferencesDialogPage initialPage)
     connect(dialog, &PreferencesDialog::searchInteractionApplied,
         this, &AppController::searchInteractionChanged);
 
+    connect(dialog, &PreferencesDialog::windowTitlePreferenceApplied,
+            this, &AppController::windowTitlePreferenceChanged);
+
     connect(dialog, &PreferencesDialog::trayPreferencesApplied,
             this, [this](bool showTrayIcon, bool closeToTray) {
                 Q_UNUSED(showTrayIcon);
@@ -1864,6 +1867,11 @@ bool AppController::showHighlightedSearchTerms() const
 bool AppController::showFiltersDropdown() const
 {
     return preferences_.showFiltersDropdown();
+}
+
+bool AppController::showSearchTextInWindowTitles() const
+{
+    return preferences_.showSearchTextInWindowTitles();
 }
 
 bool AppController::showPreviewPane() const

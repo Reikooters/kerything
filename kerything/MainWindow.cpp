@@ -1384,6 +1384,10 @@ MainWindow::MainWindow(
             updateSearch(searchLine_->text());
         });
 
+        connect(controller_, &AppController::windowTitlePreferenceChanged, this, [this]() {
+            updateWindowTitle(searchLine_->text());
+        });
+
         connect(controller_, &AppController::autoRefreshResultsForLiveUpdatesChanged,
                 this, [this](bool enabled) {
                     if (!autoRefreshLiveUpdatesAct_) {
@@ -1478,7 +1482,7 @@ void MainWindow::updateWindowTitle(const QString& text)
     QString displayText = text.trimmed();
     QString title = QStringLiteral("Kerything");
 
-    if (!displayText.isEmpty()) {
+    if ((!controller_ || controller_->showSearchTextInWindowTitles()) && !displayText.isEmpty()) {
         // Escape Qt's modified-window placeholder for literal display.
         displayText.replace(QStringLiteral("[*]"), QStringLiteral("[*][*]"));
         title = QStringLiteral("%1 - Kerything").arg(displayText);

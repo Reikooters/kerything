@@ -82,6 +82,8 @@ public:
     void setShowCloseToTrayNotification(bool enabled);
 
     // Interface
+    [[nodiscard]] bool showSearchTextInWindowTitles() const;
+    void setShowSearchTextInWindowTitles(bool enabled);
     [[nodiscard]] bool showFiltersDropdown() const;
     void setShowFiltersDropdown(bool enabled);
     [[nodiscard]] bool showPreviewPane() const;

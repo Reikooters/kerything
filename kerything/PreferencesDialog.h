@@ -64,6 +64,7 @@ Q_SIGNALS:
     void showPreviewPaneApplied(bool enabled);
     void trayPreferencesApplied(bool showTrayIcon, bool closeToTray);
     void searchInteractionApplied();
+    void windowTitlePreferenceApplied();
 
 private:
     enum DeviceColumn {
@@ -230,6 +231,7 @@ private:
     QCheckBox* showInFileManagerOnPathDoubleClickCheckBox_ = nullptr;
     QCheckBox* showHighlightedSearchTermsCheckBox_ = nullptr;
     QCheckBox* showFiltersDropdownCheckBox_ = nullptr;
+    QCheckBox* showSearchTextInWindowTitlesCheckBox_ = nullptr;
     QCheckBox* showPreviewPaneCheckBox_ = nullptr;
 
     QCheckBox* debounceEnabledCheckBox_ = nullptr;

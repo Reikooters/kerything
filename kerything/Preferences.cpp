@@ -164,6 +164,20 @@ void Preferences::setShowCloseToTrayNotification(bool enabled)
     settings_.sync();
 }
 
+bool Preferences::showSearchTextInWindowTitles() const
+{
+    return settings_.value(
+        QStringLiteral("ui/showSearchTextInWindowTitles"),
+        true
+    ).toBool();
+}
+
+void Preferences::setShowSearchTextInWindowTitles(bool enabled)
+{
+    settings_.setValue(QStringLiteral("ui/showSearchTextInWindowTitles"), enabled);
+    settings_.sync();
+}
+
 bool Preferences::showFiltersDropdown() const
 {
     return settings_.value(

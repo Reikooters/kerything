@@ -2924,6 +2924,7 @@ QWidget* PreferencesDialog::createInterfacePage()
     auto* layout = new QVBoxLayout(content);
     layout->setContentsMargins(0, 0, 0, 0);
 
+    // --- Window title group ---
     auto* windowTitleGroup = new QGroupBox(QStringLiteral("Window title"), content);
     auto* windowTitleLayout = new QVBoxLayout(windowTitleGroup);
 
@@ -2955,6 +2956,7 @@ QWidget* PreferencesDialog::createInterfacePage()
         updateApplyButtonEnabled();
     });
 
+    // --- Filters group ---
     auto* filtersGroup = new QGroupBox(QStringLiteral("Filters"), content);
     auto* filtersLayout = new QVBoxLayout(filtersGroup);
 
@@ -2982,38 +2984,39 @@ QWidget* PreferencesDialog::createInterfacePage()
 
     layout->addWidget(filtersGroup);
 
-    // --- Preview Pane Group ---
-    auto* previewGroup = new QGroupBox(QStringLiteral("Preview Pane"), content);
-    auto* previewLayout = new QVBoxLayout(previewGroup);
+    // --- Preview pane group ---
+    auto* previewPaneGroup = new QGroupBox(QStringLiteral("Preview pane"), content);
+    auto* previewPaneLayout = new QVBoxLayout(previewPaneGroup);
 
     showPreviewPaneCheckBox_ = new QCheckBox(
         QStringLiteral("Show preview pane"),
-        previewGroup
+        previewPaneGroup
     );
     showPreviewPaneCheckBox_->setChecked(preferences_.showPreviewPane());
     showPreviewPaneCheckBox_->setToolTip(
         QStringLiteral("When enabled, the preview pane is shown on the right side of every search window.")
     );
 
-    auto* previewDescription = new QLabel(
+    auto* previewPaneDescription = new QLabel(
         QStringLiteral(
             "The preview pane shows a preview and file details for the selected search result."
         ),
-        previewGroup
+        previewPaneGroup
     );
-    previewDescription->setWordWrap(true);
+    previewPaneDescription->setWordWrap(true);
 
-    previewLayout->addWidget(showPreviewPaneCheckBox_);
-    previewLayout->addWidget(previewDescription);
+    previewPaneLayout->addWidget(showPreviewPaneCheckBox_);
+    previewPaneLayout->addWidget(previewPaneDescription);
 
-    layout->addWidget(previewGroup);
+    layout->addWidget(previewPaneGroup);
 
-    auto* resultsGroup = new QGroupBox(QStringLiteral("Search results"), content);
-    auto* resultsLayout = new QVBoxLayout(resultsGroup);
+    // --- Search results group ---
+    auto* searchResultsGroup = new QGroupBox(QStringLiteral("Search results"), content);
+    auto* searchResultsLayout = new QVBoxLayout(searchResultsGroup);
 
     showInFileManagerOnPathDoubleClickCheckBox_ = new QCheckBox(
         QStringLiteral("Show in file manager when double-clicking the Path column"),
-        resultsGroup
+        searchResultsGroup
     );
     showInFileManagerOnPathDoubleClickCheckBox_->setChecked(
         preferences_.showInFileManagerOnPathDoubleClick()
@@ -3029,16 +3032,16 @@ QWidget* PreferencesDialog::createInterfacePage()
         QStringLiteral(
             "When enabled, the Path column can be used as a shortcut for locating files in your file manager."
         ),
-        resultsGroup
+        searchResultsGroup
     );
     showInFileManagerOnPathDoubleClickDescription->setWordWrap(true);
 
-    resultsLayout->addWidget(showInFileManagerOnPathDoubleClickCheckBox_);
-    resultsLayout->addWidget(showInFileManagerOnPathDoubleClickDescription);
+    searchResultsLayout->addWidget(showInFileManagerOnPathDoubleClickCheckBox_);
+    searchResultsLayout->addWidget(showInFileManagerOnPathDoubleClickDescription);
 
     showHighlightedSearchTermsCheckBox_ = new QCheckBox(
         QStringLiteral("Show highlighted search terms in result names"),
-        resultsGroup
+        searchResultsGroup
     );
     showHighlightedSearchTermsCheckBox_->setChecked(
         preferences_.showHighlightedSearchTerms()
@@ -3054,14 +3057,14 @@ QWidget* PreferencesDialog::createInterfacePage()
             "When enabled, matching search text is shown in bold in the Name column. Search term highlighting "
             "only affects visible result text and does not change sorting or matching."
         ),
-        resultsGroup
+        searchResultsGroup
     );
     showHighlightedSearchTermsDescription->setWordWrap(true);
 
-    resultsLayout->addWidget(showHighlightedSearchTermsCheckBox_);
-    resultsLayout->addWidget(showHighlightedSearchTermsDescription);
+    searchResultsLayout->addWidget(showHighlightedSearchTermsCheckBox_);
+    searchResultsLayout->addWidget(showHighlightedSearchTermsDescription);
 
-    layout->addWidget(resultsGroup);
+    layout->addWidget(searchResultsGroup);
     layout->addStretch();
 
     scrollArea->setWidget(content);

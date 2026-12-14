@@ -92,7 +92,7 @@ namespace {
     constexpr AboutContributor AboutContributors[] = {
         {
             "derickso",
-            "Preview Pane feature",
+            "Preview pane and search-query window title",
             "https://github.com/derickso"
         },
         {

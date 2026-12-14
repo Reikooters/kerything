@@ -1258,7 +1258,8 @@ Contributions are welcome! Whether it's bug reports, feature requests, or code:
 Thanks to the following people who have contributed code to Kerything:
 
 - [@derickso](https://github.com/derickso)
-  - Added the Preview Pane, which shows thumbnails for images and videos, and file-type icons for other formats.
+  - Added the preview pane, which shows thumbnails for images and videos, and file-type icons for other formats.
+  - Added the current search query to the window title.
 - [@VitroidFPV](https://github.com/VitroidFPV)
   - Added RPM builds for Fedora.
 
@@ -1284,12 +1285,14 @@ Special thanks to the following people for reporting bugs, suggesting features a
   - Identified issue with NTFS scanner not cancelling when it should.
   - Suggested tray icon feature.
   - Suggested search typing delay and hide results when the search query is empty features.
+  - Suggested highlighting the search bar when raising a Kerything window when running Kerything with "Create a new window when running Kerything" disabled.
 - [@antonmeleshkevich](https://github.com/antonmeleshkevich)
   - Suggested support for desktops other than KDE Plasma. This led to the Qt-only build of Kerything without KDE dependencies.
 - [@derickso](https://github.com/derickso)
   - Suggested support for filters, along with a number of filter-related enhancements.
   - Identified issue with NTFS scanner missing files/folders during scanning under certain conditions.
-  - Contributed the Preview Pane feature.
+  - Contributed the preview pane feature.
+  - Contributed the search-query window title feature.
 - [@progalt-pfo](https://github.com/progalt-pfo)
   - Suggested F2FS filesystem support. Kerything does not yet have a dedicated scanner for F2FS, but this led to the development of a generic filesystem scanner which broadened support to other filesystems besides EXT4 and NTFS.
 - [@KaMyKaSii](https://github.com/KaMyKaSii)
@@ -1298,6 +1301,8 @@ Special thanks to the following people for reporting bugs, suggesting features a
   - Identified issue with regex search returning fewer matches than it should.
 - [@VitroidFPV](https://github.com/VitroidFPV)
   - Contributed RPM builds for Fedora.
+- [@wolframs](https://github.com/wolframs)
+  - Suggested fix for GUI freeze during bursts of live updates.
 
 ## License
 

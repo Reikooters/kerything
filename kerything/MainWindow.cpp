@@ -1471,14 +1471,18 @@ bool MainWindow::hideEmptySearchResults(const QString& text) const
 
 void MainWindow::updateWindowTitle(const QString& text)
 {
-    const QString trimmedText = text.trimmed();
+    QString displayText = text.trimmed();
+    QString title = QStringLiteral("Kerything");
 
-    if (trimmedText.isEmpty()) {
-        setWindowTitle(QStringLiteral("Kerything"));
-        return;
+    if (!displayText.isEmpty()) {
+        // Escape Qt's modified-window placeholder for literal display.
+        displayText.replace(QStringLiteral("[*]"), QStringLiteral("[*][*]"));
+        title = QStringLiteral("%1 - Kerything").arg(displayText);
     }
 
-    setWindowTitle(QStringLiteral("%1 - Kerything").arg(trimmedText));
+    if (windowTitle() != title) {
+        setWindowTitle(title);
+    }
 }
 
 void MainWindow::scheduleSearch(const QString& text)

@@ -1301,6 +1301,8 @@ void PreferencesDialog::populateNavigation()
             QStringLiteral("Windows"), createWindowsPage());
     addPage(PreferencesDialogPage::UI,
             QStringLiteral("UI"), createUiPage());
+    addPage(PreferencesDialogPage::Sorting,
+            QStringLiteral("Sorting"), createSortingPage());
     addPage(PreferencesDialogPage::Advanced,
             QStringLiteral("Advanced"), createAdvancedPage());
 
@@ -2963,6 +2965,104 @@ QWidget* PreferencesDialog::createUiPage()
 
     layout->addWidget(previewGroup);
 
+    auto* resultsGroup = new QGroupBox(QStringLiteral("Search results"), content);
+    auto* resultsLayout = new QVBoxLayout(resultsGroup);
+
+    showInFileManagerOnPathDoubleClickCheckBox_ = new QCheckBox(
+        QStringLiteral("Show in file manager when double-clicking the Path column"),
+        resultsGroup
+    );
+    showInFileManagerOnPathDoubleClickCheckBox_->setChecked(
+        preferences_.showInFileManagerOnPathDoubleClick()
+    );
+    showInFileManagerOnPathDoubleClickCheckBox_->setToolTip(
+        QStringLiteral(
+            "When enabled, double-clicking the Path cell of a search result opens the item’s location\n"
+            "in the file manager instead of opening the file."
+        )
+    );
+
+    auto* showInFileManagerOnPathDoubleClickDescription = new QLabel(
+        QStringLiteral(
+            "When enabled, the Path column can be used as a shortcut for locating files in your file manager."
+        ),
+        resultsGroup
+    );
+    showInFileManagerOnPathDoubleClickDescription->setWordWrap(true);
+
+    resultsLayout->addWidget(showInFileManagerOnPathDoubleClickCheckBox_);
+    resultsLayout->addWidget(showInFileManagerOnPathDoubleClickDescription);
+
+    showHighlightedSearchTermsCheckBox_ = new QCheckBox(
+        QStringLiteral("Show highlighted search terms in result names"),
+        resultsGroup
+    );
+    showHighlightedSearchTermsCheckBox_->setChecked(
+        preferences_.showHighlightedSearchTerms()
+    );
+    showHighlightedSearchTermsCheckBox_->setToolTip(
+        QStringLiteral(
+            "When enabled, matching search text is shown in bold in the Name column."
+        )
+    );
+
+    auto* showHighlightedSearchTermsDescription = new QLabel(
+        QStringLiteral(
+            "When enabled, matching search text is shown in bold in the Name column. Search term highlighting "
+            "only affects visible result text and does not change sorting or matching."
+        ),
+        resultsGroup
+    );
+    showHighlightedSearchTermsDescription->setWordWrap(true);
+
+    resultsLayout->addWidget(showHighlightedSearchTermsCheckBox_);
+    resultsLayout->addWidget(showHighlightedSearchTermsDescription);
+
+    layout->addWidget(resultsGroup);
+    layout->addStretch();
+
+    scrollArea->setWidget(content);
+    pageLayout->addWidget(scrollArea, 1);
+
+    connect(showFiltersDropdownCheckBox_, &QCheckBox::toggled, this, [this]() {
+        updateApplyButtonEnabled();
+    });
+
+    connect(showInFileManagerOnPathDoubleClickCheckBox_, &QCheckBox::toggled, this, [this]() {
+        updateApplyButtonEnabled();
+    });
+
+    connect(showHighlightedSearchTermsCheckBox_, &QCheckBox::toggled, this, [this]() {
+        updateApplyButtonEnabled();
+    });
+
+    return page;
+}
+
+QWidget* PreferencesDialog::createSortingPage()
+{
+    auto* page = new QWidget(this);
+    auto* pageLayout = new QVBoxLayout(page);
+
+    auto* label = new QLabel(
+        QStringLiteral(
+            "<h2>Sorting</h2>"
+            "<p>Configure search-result sorting behavior.</p>"
+        ),
+        page
+    );
+    label->setWordWrap(true);
+
+    pageLayout->addWidget(label);
+
+    auto* scrollArea = new QScrollArea(page);
+    scrollArea->setWidgetResizable(true);
+    scrollArea->setFrameShape(QFrame::NoFrame);
+
+    auto* content = new QWidget(scrollArea);
+    auto* layout = new QVBoxLayout(content);
+    layout->setContentsMargins(0, 0, 0, 0);
+
     auto* sortingGroup = new QGroupBox(QStringLiteral("Sorting"), content);
     auto* sortingLayout = new QVBoxLayout(sortingGroup);
 
@@ -3049,69 +3149,10 @@ QWidget* PreferencesDialog::createUiPage()
     sortingLayout->addWidget(sortingDescription);
 
     layout->addWidget(sortingGroup);
-
-    auto* resultsGroup = new QGroupBox(QStringLiteral("Search results"), content);
-    auto* resultsLayout = new QVBoxLayout(resultsGroup);
-
-    showInFileManagerOnPathDoubleClickCheckBox_ = new QCheckBox(
-        QStringLiteral("Show in file manager when double-clicking the Path column"),
-        resultsGroup
-    );
-    showInFileManagerOnPathDoubleClickCheckBox_->setChecked(
-        preferences_.showInFileManagerOnPathDoubleClick()
-    );
-    showInFileManagerOnPathDoubleClickCheckBox_->setToolTip(
-        QStringLiteral(
-            "When enabled, double-clicking the Path cell of a search result opens the item’s location\n"
-            "in the file manager instead of opening the file."
-        )
-    );
-
-    auto* showInFileManagerOnPathDoubleClickDescription = new QLabel(
-        QStringLiteral(
-            "When enabled, the Path column can be used as a shortcut for locating files in your file manager."
-        ),
-        resultsGroup
-    );
-    showInFileManagerOnPathDoubleClickDescription->setWordWrap(true);
-
-    resultsLayout->addWidget(showInFileManagerOnPathDoubleClickCheckBox_);
-    resultsLayout->addWidget(showInFileManagerOnPathDoubleClickDescription);
-
-    showHighlightedSearchTermsCheckBox_ = new QCheckBox(
-        QStringLiteral("Show highlighted search terms in result names"),
-        resultsGroup
-    );
-    showHighlightedSearchTermsCheckBox_->setChecked(
-        preferences_.showHighlightedSearchTerms()
-    );
-    showHighlightedSearchTermsCheckBox_->setToolTip(
-        QStringLiteral(
-            "When enabled, matching search text is shown in bold in the Name column."
-        )
-    );
-
-    auto* showHighlightedSearchTermsDescription = new QLabel(
-        QStringLiteral(
-            "When enabled, matching search text is shown in bold in the Name column. Search term highlighting "
-            "only affects visible result text and does not change sorting or matching."
-        ),
-        resultsGroup
-    );
-    showHighlightedSearchTermsDescription->setWordWrap(true);
-
-    resultsLayout->addWidget(showHighlightedSearchTermsCheckBox_);
-    resultsLayout->addWidget(showHighlightedSearchTermsDescription);
-
-    layout->addWidget(resultsGroup);
     layout->addStretch();
 
     scrollArea->setWidget(content);
     pageLayout->addWidget(scrollArea, 1);
-
-    connect(showFiltersDropdownCheckBox_, &QCheckBox::toggled, this, [this]() {
-        updateApplyButtonEnabled();
-    });
 
     connect(defaultSortColumnComboBox_, &QComboBox::currentIndexChanged, this, [this]() {
         updateApplyButtonEnabled();
@@ -3126,14 +3167,6 @@ QWidget* PreferencesDialog::createUiPage()
     });
 
     connect(sortSizeDescendingFirstCheckBox_, &QCheckBox::toggled, this, [this]() {
-        updateApplyButtonEnabled();
-    });
-
-    connect(showInFileManagerOnPathDoubleClickCheckBox_, &QCheckBox::toggled, this, [this]() {
-        updateApplyButtonEnabled();
-    });
-
-    connect(showHighlightedSearchTermsCheckBox_, &QCheckBox::toggled, this, [this]() {
         updateApplyButtonEnabled();
     });
 

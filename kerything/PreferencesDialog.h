@@ -100,6 +100,7 @@ private:
     QWidget* createSearchBehaviorPage();
     QWidget* createWindowsPage();
     QWidget* createUiPage();
+    QWidget* createSortingPage();
     QWidget* createAdvancedPage();
 
     void populateNavigation();

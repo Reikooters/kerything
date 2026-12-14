@@ -81,11 +81,17 @@ public:
     [[nodiscard]] bool showCloseToTrayNotification() const;
     void setShowCloseToTrayNotification(bool enabled);
 
-    // UI
+    // Interface
     [[nodiscard]] bool showFiltersDropdown() const;
     void setShowFiltersDropdown(bool enabled);
     [[nodiscard]] bool showPreviewPane() const;
     void setShowPreviewPane(bool enabled);
+    [[nodiscard]] bool showInFileManagerOnPathDoubleClick() const;
+    void setShowInFileManagerOnPathDoubleClick(bool enabled);
+    [[nodiscard]] bool showHighlightedSearchTerms() const;
+    void setShowHighlightedSearchTerms(bool enabled);
+
+    // Sorting
     [[nodiscard]] int defaultSortColumn() const;
     void setDefaultSortColumn(int column);
     [[nodiscard]] Qt::SortOrder defaultSortOrder() const;
@@ -94,10 +100,6 @@ public:
     void setSortDateDescendingFirst(bool enabled);
     [[nodiscard]] bool sortSizeDescendingFirst() const;
     void setSortSizeDescendingFirst(bool enabled);
-    [[nodiscard]] bool showInFileManagerOnPathDoubleClick() const;
-    void setShowInFileManagerOnPathDoubleClick(bool enabled);
-    [[nodiscard]] bool showHighlightedSearchTerms() const;
-    void setShowHighlightedSearchTerms(bool enabled);
 
     // Devices
     [[nodiscard]] bool hasAnyIndexedDevicePreferences() const;

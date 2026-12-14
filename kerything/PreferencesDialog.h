@@ -99,7 +99,7 @@ private:
     QWidget* createFiltersPage();
     QWidget* createSearchBehaviorPage();
     QWidget* createWindowsPage();
-    QWidget* createUiPage();
+    QWidget* createInterfacePage();
     QWidget* createSortingPage();
     QWidget* createAdvancedPage();
 
@@ -119,7 +119,7 @@ private:
     bool hasDeviceChanges() const;
     bool hasFilterChanges() const;
     bool hasWindowChanges() const;
-    bool hasUIChanges() const;
+    bool hasInterfaceChanges() const;
     bool hasGeneralChanges() const;
     bool hasSearchBehaviorChanges() const;
     [[nodiscard]] SearchInteractionPreferences searchInteractionFromWidgets() const;

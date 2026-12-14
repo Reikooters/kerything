@@ -1299,8 +1299,8 @@ void PreferencesDialog::populateNavigation()
             QStringLiteral("Search Behavior"), createSearchBehaviorPage());
     addPage(PreferencesDialogPage::Windows,
             QStringLiteral("Windows"), createWindowsPage());
-    addPage(PreferencesDialogPage::UI,
-            QStringLiteral("UI"), createUiPage());
+    addPage(PreferencesDialogPage::Interface,
+            QStringLiteral("Interface"), createInterfacePage());
     addPage(PreferencesDialogPage::Sorting,
             QStringLiteral("Sorting"), createSortingPage());
     addPage(PreferencesDialogPage::Advanced,
@@ -2900,14 +2900,14 @@ QWidget* PreferencesDialog::createWindowsPage()
     return page;
 }
 
-QWidget* PreferencesDialog::createUiPage()
+QWidget* PreferencesDialog::createInterfacePage()
 {
     auto* page = new QWidget(this);
     auto* pageLayout = new QVBoxLayout(page);
 
     auto* label = new QLabel(
         QStringLiteral(
-            "<h2>UI</h2>"
+            "<h2>Interface</h2>"
             "<p>Configure user-interface behavior.</p>"
         ),
         page
@@ -4616,7 +4616,7 @@ bool PreferencesDialog::hasChanges() const
            hasFilterChanges() ||
            hasSearchBehaviorChanges() ||
            hasWindowChanges() ||
-           hasUIChanges() ||
+           hasInterfaceChanges() ||
            hasGeneralChanges();
 }
 
@@ -4774,7 +4774,7 @@ bool PreferencesDialog::hasWindowChanges() const
     return changed;
 }
 
-bool PreferencesDialog::hasUIChanges() const
+bool PreferencesDialog::hasInterfaceChanges() const
 {
     bool changed = false;
 
@@ -4868,7 +4868,7 @@ bool PreferencesDialog::applyChanges()
         populateFilterTable();
     }
 
-    const bool uiChanged = hasUIChanges();
+    const bool interfaceChanged = hasInterfaceChanges();
     const bool windowChanged = hasWindowChanges();
 
     if (hasSearchBehaviorChanges()) {
@@ -4928,8 +4928,8 @@ bool PreferencesDialog::applyChanges()
 
     /*
      * NOTE: The following preferences are only written to in AppController, NOT from here:
-     * - UI - showFiltersDropdown
-     * - UI - showPreviewPane
+     * - Interface - showFiltersDropdown
+     * - Interface - showPreviewPane
      * - Advanced - autoRefreshResultsForLiveUpdates
      *
      * This is because these preferences can be changed from the MainWindow OR from the PreferencesDialog,
@@ -4989,7 +4989,7 @@ bool PreferencesDialog::applyChanges()
         }
     }
 
-    if (uiChanged) {
+    if (interfaceChanged) {
         if (defaultSortColumnComboBox_) {
             preferences_.setDefaultSortColumn(
                 defaultSortColumnComboBox_->currentData().toInt()

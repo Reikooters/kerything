@@ -10,7 +10,7 @@ enum class PreferencesDialogPage {
     Filters,
     SearchBehavior,
     Windows,
-    UI,
+    Interface,
     Sorting,
     Advanced,
 };

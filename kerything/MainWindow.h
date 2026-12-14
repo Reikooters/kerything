@@ -47,7 +47,6 @@ public:
         bool matchCaseEnabled = false;
         bool matchWholeWordEnabled = false;
         bool regexEnabled = false;
-        bool previewPaneVisible = false;
     };
 
     /**

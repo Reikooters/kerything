@@ -2956,12 +2956,24 @@ QWidget* PreferencesDialog::createUiPage()
     auto* previewLayout = new QVBoxLayout(previewGroup);
 
     showPreviewPaneCheckBox_ = new QCheckBox(
-        QStringLiteral("Show preview pane by default"),
+        QStringLiteral("Show preview pane"),
         previewGroup
     );
     showPreviewPaneCheckBox_->setChecked(preferences_.showPreviewPane());
+    showPreviewPaneCheckBox_->setToolTip(
+        QStringLiteral("When enabled, the preview pane is shown on the right side of every search window.")
+    );
+
+    auto* previewDescription = new QLabel(
+        QStringLiteral(
+            "The preview pane shows a preview and file details for the selected search result."
+        ),
+        previewGroup
+    );
+    previewDescription->setWordWrap(true);
 
     previewLayout->addWidget(showPreviewPaneCheckBox_);
+    previewLayout->addWidget(previewDescription);
 
     layout->addWidget(previewGroup);
 
@@ -4856,10 +4868,6 @@ bool PreferencesDialog::applyChanges()
         populateFilterTable();
     }
 
-    if (showPreviewPaneCheckBox_) {
-        preferences_.setShowPreviewPane(showPreviewPaneCheckBox_->isChecked());
-    }
-
     const bool uiChanged = hasUIChanges();
     const bool windowChanged = hasWindowChanges();
 
@@ -4921,6 +4929,7 @@ bool PreferencesDialog::applyChanges()
     /*
      * NOTE: The following preferences are only written to in AppController, NOT from here:
      * - UI - showFiltersDropdown
+     * - UI - showPreviewPane
      * - Advanced - autoRefreshResultsForLiveUpdates
      *
      * This is because these preferences can be changed from the MainWindow OR from the PreferencesDialog,

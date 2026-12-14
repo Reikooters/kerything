@@ -1245,7 +1245,11 @@ MainWindow::MainWindow(
     togglePreviewAct_->setCheckable(true);
     togglePreviewAct_->setChecked(false);
     togglePreviewAct_->setStatusTip(QStringLiteral("Show or hide the preview pane"));
-    connect(togglePreviewAct_, &QAction::toggled, this, &MainWindow::setPreviewPaneVisible);
+    connect(togglePreviewAct_, &QAction::toggled, this, [this](bool enabled) {
+        if (controller_) {
+            controller_->setShowPreviewPane(enabled);
+        }
+    });
     addAction(togglePreviewAct_);
     viewMenu->addAction(togglePreviewAct_);
 
@@ -1700,7 +1704,6 @@ MainWindow::NewWindowState MainWindow::newWindowState() const
         .matchCaseEnabled = matchCaseEnabled_,
         .matchWholeWordEnabled = matchWholeWordEnabled_,
         .regexEnabled = regexEnabled_,
-        .previewPaneVisible = previewPane_ != nullptr && previewPane_->isVisible(),
     };
 }
 
@@ -1714,8 +1717,8 @@ void MainWindow::applyNewWindowState(const NewWindowState& state)
     matchWholeWordEnabled_ = state.matchWholeWordEnabled;
     regexEnabled_ = state.regexEnabled;
 
-    setPreviewPaneVisible(state.previewPaneVisible);
-    if (state.previewPaneVisible && !state.splitterSizes.isEmpty() && mainSplitter_) {
+    setPreviewPaneVisible(controller_ && controller_->showPreviewPane());
+    if (controller_ && controller_->showPreviewPane() && !state.splitterSizes.isEmpty() && mainSplitter_) {
         mainSplitter_->setSizes(state.splitterSizes);
     }
 
@@ -2627,10 +2630,6 @@ void MainWindow::setPreviewPaneVisible(bool visible)
             }
             updatePreview();
         }
-    }
-
-    if (controller_ && controller_->showPreviewPane() != visible) {
-        controller_->setShowPreviewPane(visible);
     }
 }
 

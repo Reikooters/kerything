@@ -190,6 +190,7 @@ private Q_SLOTS:
 
 private:
     void scheduleSearch(const QString& text);
+    void updateWindowTitle(const QString& text);
     [[nodiscard]] QString effectiveSearchQuery(const QString& text) const;
     [[nodiscard]] bool hideEmptySearchResults(const QString& text) const;
 

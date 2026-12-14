@@ -70,6 +70,7 @@ public:
     [[nodiscard]] NewWindowState newWindowState() const;
     void applyNewWindowState(const NewWindowState& state);
 
+    void focusSearch();
     void refresh();
     void refreshLiveMetadata();
     void refreshSearchHighlighting();

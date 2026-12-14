@@ -1084,10 +1084,7 @@ MainWindow::MainWindow(
         QKeySequence(Qt::CTRL | Qt::Key_L),
         QKeySequence(Qt::ALT | Qt::Key_D)
     });
-    connect(focusSearchAct, &QAction::triggered, searchLine_, [this]() {
-        searchLine_->setFocus();
-        searchLine_->selectAll();
-    });
+    connect(focusSearchAct, &QAction::triggered, this, &MainWindow::focusSearch);
     addAction(focusSearchAct);
 
     // Reset Search
@@ -1673,6 +1670,12 @@ void MainWindow::updateSearch(const QString &text) {
         .arg(elapsed.count(), 0, 'f', 4)
         .arg(elapsed1.count(), 0, 'f', 4)
         .arg(elapsed2.count(), 0, 'f', 4));
+}
+
+void MainWindow::focusSearch()
+{
+    searchLine_->setFocus();
+    searchLine_->selectAll();
 }
 
 int MainWindow::hoveredRow() const {

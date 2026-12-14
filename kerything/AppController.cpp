@@ -1091,6 +1091,7 @@ bool AppController::restoreTrayHiddenWindows(bool activateRestoredWindow)
     if (activateRestoredWindow && windowToActivate) {
         windowToActivate->raise();
         windowToActivate->activateWindow();
+        windowToActivate->focusSearch();
     }
 
     return true;
@@ -1408,6 +1409,7 @@ void AppController::presentExistingWindow()
 
     windowToPresent->raise();
     windowToPresent->activateWindow();
+    windowToPresent->focusSearch();
 }
 
 void AppController::showPreferencesDialog(PreferencesDialogPage initialPage)

@@ -5,6 +5,7 @@
 #define KERYTHING_FILEMODEL_H
 
 #include <QAbstractTableModel>
+#include <QItemSelection>
 #include <vector>
 
 #include "AppController.h"
@@ -26,6 +27,15 @@ public:
     static constexpr int HighlightUseRegexRole = Qt::UserRole + 103;
 
     explicit FileModel(AppController* controller, QObject *parent = nullptr);
+
+    struct SelectionSummary {
+        quint64 fileCount = 0;
+        quint64 folderCount = 0;
+        quint64 fileBytes = 0;
+    };
+
+    /** @brief Totals indexed metadata for selected rows, excluding folder sizes and contents. */
+    [[nodiscard]] SelectionSummary selectionSummary(const QItemSelection& selection) const;
 
     /**
      * @brief Configures the search highlight terms and their display options for the model.

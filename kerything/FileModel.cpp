@@ -1065,6 +1065,56 @@ bool FileModel::isMountedRow(const int row) const
     );
 }
 
+FileModel::SelectionSummary FileModel::selectionSummary(const QItemSelection& selection) const
+{
+    SelectionSummary summary;
+    if (!controller_ || !controller_->indexController()) {
+        return summary;
+    }
+
+    for (const QItemSelectionRange& range : selection) {
+        if (range.model() != this || !range.isValid() || range.left() != 0) {
+            continue;
+        }
+
+        int row = std::max(0, range.top());
+        const int lastRow = std::min(rowCount() - 1, range.bottom());
+        while (row <= lastRow) {
+            const auto indexId = searchResults_[row].indexId;
+            int end = row + 1;
+            while (end <= lastRow && searchResults_[end].indexId == indexId) {
+                ++end;
+            }
+
+            controller_->indexController()->withDeviceIndexRead(
+                indexId,
+                [&](const IndexController::DeviceIndex* deviceIndex) {
+                    if (!deviceIndex || !deviceIndex->isReady) {
+                        return;
+                    }
+                    for (int current = row; current < end; ++current) {
+                        const auto& handle = searchResults_[current];
+                        if (handle.generation != static_cast<uint8_t>(deviceIndex->generation) ||
+                            handle.recordIdx >= deviceIndex->fileRecords.size()) {
+                            continue;
+                        }
+
+                        const FileRecord& record = deviceIndex->fileRecords[handle.recordIdx];
+                        if ((record.flags & FileRecord_IsDir) != 0) {
+                            ++summary.folderCount;
+                        } else {
+                            ++summary.fileCount;
+                            summary.fileBytes += record.size;
+                        }
+                    }
+                }
+            );
+            row = end;
+        }
+    }
+    return summary;
+}
+
 qsizetype FileModel::mountedRowCount(const QModelIndexList& rows) const
 {
     qsizetype count = 0;

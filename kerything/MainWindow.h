@@ -233,6 +233,7 @@ private:
     void syncSortMenuActions();
     void rebuildIndexMenu();
     static QString refreshIndexMenuText(const IndexSummary& summary);
+    void updateSelectionSummary();
 
     AppController* controller_ = nullptr;
     QLineEdit *searchLine_ = nullptr;
@@ -245,6 +246,8 @@ private:
     QTableView *tableView_ = nullptr;
     FileModel *model_ = nullptr;
     QLabel *statusLabel_ = nullptr;
+    QLabel* selectionSummaryLabel_ = nullptr;
+    QTimer selectionSummaryTimer_;
     quint64 statusMessageId_ = 0;
     QMenu* filterMenu_ = nullptr;
     QMenu* searchMenu_ = nullptr;

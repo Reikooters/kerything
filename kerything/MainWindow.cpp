@@ -21,6 +21,7 @@
 #include <QHeaderView>
 #include <QItemSelection>
 #include <QLabel>
+#include <QLocale>
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
@@ -784,6 +785,31 @@ MainWindow::MainWindow(
     // ---------------------
 
     // Status Bar
+    selectionSummaryLabel_ = new QLabel(this);
+    selectionSummaryLabel_->setStyleSheet(QStringLiteral(
+        "QLabel {"
+        "  margin-right: 6px;"
+        "}"
+    ));
+    selectionSummaryLabel_->setObjectName(QStringLiteral("selectionSummaryLabel"));
+    selectionSummaryLabel_->setTextFormat(Qt::PlainText);
+    selectionSummaryLabel_->hide();
+    statusBar()->addPermanentWidget(selectionSummaryLabel_);
+
+    selectionSummaryTimer_.setSingleShot(true);
+    selectionSummaryTimer_.setInterval(25);
+    connect(&selectionSummaryTimer_, &QTimer::timeout, this, &MainWindow::updateSelectionSummary);
+    const auto scheduleSelectionSummary = [this]() {
+        if (!selectionSummaryTimer_.isActive()) {
+            selectionSummaryTimer_.start();
+        }
+    };
+    connect(tableView_->selectionModel(), &QItemSelectionModel::selectionChanged,
+            this, scheduleSelectionSummary);
+    connect(model_, &QAbstractItemModel::modelReset, this, scheduleSelectionSummary);
+    connect(model_, &QAbstractItemModel::layoutChanged, this, scheduleSelectionSummary);
+    connect(model_, &QAbstractItemModel::dataChanged, this, scheduleSelectionSummary);
+
     statusLabel_ = new QLabel(this);
     statusLabel_->setStyleSheet(QStringLiteral(
         "QLabel {"
@@ -791,6 +817,7 @@ MainWindow::MainWindow(
         "}"
     ));
     statusBar()->addPermanentWidget(statusLabel_);
+    statusLabel_->hide();
     statusBar()->setSizeGripEnabled(false);
 
     filterChip_ = new QToolButton(this);
@@ -2640,6 +2667,36 @@ void MainWindow::setPreviewPaneVisible(bool visible)
     }
 }
 
+void MainWindow::updateSelectionSummary()
+{
+    const auto summary = model_->selectionSummary(tableView_->selectionModel()->selection());
+    const QLocale locale;
+    QString text;
+    if (summary.fileCount > 0) {
+        text = QStringLiteral("%1 %2")
+            .arg(locale.toString(summary.fileCount),
+                 summary.fileCount == 1 ? QStringLiteral("file") : QStringLiteral("files"));
+    }
+    if (summary.folderCount > 0) {
+        if (!text.isEmpty()) {
+            text += QStringLiteral(" and ");
+        }
+        text += QStringLiteral("%1 %2")
+            .arg(locale.toString(summary.folderCount),
+                 summary.folderCount == 1 ? QStringLiteral("folder") : QStringLiteral("folders"));
+    }
+    if (!text.isEmpty()) {
+        text += QStringLiteral(" selected");
+        if (summary.fileCount > 0) {
+            text += summary.folderCount > 0 ? QStringLiteral(" · Files: ") : QStringLiteral(" · ");
+            text += locale.formattedDataSize(static_cast<qint64>(summary.fileBytes), 1,
+                                             QLocale::DataSizeIecFormat);
+        }
+    }
+    selectionSummaryLabel_->setText(text);
+    selectionSummaryLabel_->setVisible(!text.isEmpty());
+}
+
 void MainWindow::updatePreview()
 {
     if (!previewPane_ || !previewPane_->isVisible()) {
@@ -3004,11 +3061,13 @@ void MainWindow::showTemporaryStatus(const QString& text, int timeoutMs)
 {
     const quint64 id = ++statusMessageId_;
     statusLabel_->setText(text);
+    statusLabel_->setVisible(!text.isEmpty());
 
     if (timeoutMs > 0) {
         QTimer::singleShot(timeoutMs, this, [this, id]() {
             if (id == statusMessageId_) {
                 statusLabel_->clear();
+                statusLabel_->hide();
             }
         });
     }

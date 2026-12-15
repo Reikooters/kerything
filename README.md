@@ -1,8 +1,5 @@
 # Kerything 🔍
 
-> [!NOTE]
-> This branch contains the rewrite of the Kerything project. The code for Kerything v1 can be found in the [v1-legacy](https://github.com/Reikooters/kerything/tree/v1-legacy) branch.
-
 Kerything is a fast Linux file search application built with C++26 and Qt 6.
 
 Inspired by the Windows utility "Everything" by Voidtools, Kerything bypasses standard directory crawling where possible by reading the **NTFS Master File Table (MFT)** or scanning **EXT4 inodes** directly. This allows it to quickly index Linux block devices which use these filesystems.

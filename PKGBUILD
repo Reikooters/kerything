@@ -4,7 +4,7 @@
 pkgname=kerything
 pkgver=2.9.0
 pkgrel=1
-pkgdesc='Fast Linux block device file scanner and search application using trigrams'
+pkgdesc='Fast file search for Linux block devices'
 arch=('x86_64')
 url='https://github.com/Reikooters/kerything'
 license=('GPL-3.0-or-later')

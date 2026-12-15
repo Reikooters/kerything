@@ -5,6 +5,6 @@ Icon=kerything
 Type=Application
 Categories=Qt;KDE;System;
 GenericName=Fast file search for Linux block devices
-Comment=Fast file scanning using trigrams
+Comment=Fast file search for Linux block devices
 Terminal=false
 StartupWMClass=kerything

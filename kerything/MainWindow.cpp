@@ -143,6 +143,14 @@ namespace {
         FilterDropdownKindManageFilters = 1,
     };
 
+    QString quotePosixShellArgument(QString argument)
+    {
+        // Close the single-quoted string, quote the apostrophe using double
+        // quotes, then reopen the single-quoted string.
+        argument.replace(QLatin1Char('\''), QStringLiteral("'\"'\"'"));
+        return QStringLiteral("'") + argument + QStringLiteral("'");
+    }
+
     QString menuTextFromUserText(QString text)
     {
         text.replace(QLatin1Char('&'), QStringLiteral("&&"));
@@ -764,6 +772,17 @@ MainWindow::MainWindow(
             copyPathsAction->setText(count <= 1 ? "Copy Full Path" : "Copy " + QString::number(count) + " Full Paths");
         }
 
+        QAction* copyPathsAsShellArgumentsAction =
+            findChild<QAction*>(QStringLiteral("copyPathsAsShellArgumentsAction"));
+        if (copyPathsAsShellArgumentsAction) {
+            copyPathsAsShellArgumentsAction->setEnabled(count > 0);
+            copyPathsAsShellArgumentsAction->setText(
+                count <= 1
+                    ? QStringLiteral("Copy Path as Shell Argument")
+                    : QStringLiteral("Copy %1 Paths as Shell Arguments").arg(count)
+            );
+        }
+
         QAction* copyParentPathsAction = findChild<QAction*>(QStringLiteral("copyParentPathsAction"));
         if (copyParentPathsAction) {
             copyParentPathsAction->setEnabled(count > 0);
@@ -1222,6 +1241,19 @@ MainWindow::MainWindow(
     connect(copyPathsAct, &QAction::triggered, this, &MainWindow::copyPaths);
     addAction(copyPathsAct);
 
+    // Copy Paths as Shell Arguments
+    auto* copyPathsAsShellArgumentsAct = new QAction(
+        QIcon::fromTheme(QStringLiteral("utilities-terminal")),
+        QStringLiteral("Copy Path as Shell Argument"),
+        this
+    );
+    copyPathsAsShellArgumentsAct->setObjectName(QStringLiteral("copyPathsAsShellArgumentsAction"));
+    copyPathsAsShellArgumentsAct->setStatusTip(
+        QStringLiteral("Copy full paths as space-separated arguments quoted for Bash, Zsh, or sh")
+    );
+    connect(copyPathsAsShellArgumentsAct, &QAction::triggered, this, &MainWindow::copyPathsAsShellArguments);
+    addAction(copyPathsAsShellArgumentsAct);
+
     // Copy Parent Paths
     auto *copyParentPathsAct = new QAction(QIcon::fromTheme("edit-copy-path"), "Copy Parent Path", this);
     copyParentPathsAct->setObjectName("copyParentPathsAction");
@@ -1251,6 +1283,7 @@ MainWindow::MainWindow(
     editMenu->addAction(copyFilesAct);
     editMenu->addAction(copyFileNamesAct);
     editMenu->addAction(copyPathsAct);
+    editMenu->addAction(copyPathsAsShellArgumentsAct);
     editMenu->addAction(copyParentPathsAct);
 
     // View Menu
@@ -3746,6 +3779,7 @@ void MainWindow::contextMenuEvent(QContextMenuEvent *event)
     menu.addAction(findChild<QAction*>(QStringLiteral("copyFilesAction")));
     menu.addAction(findChild<QAction*>(QStringLiteral("copyFileNamesAction")));
     menu.addAction(findChild<QAction*>(QStringLiteral("copyPathsAction")));
+    menu.addAction(findChild<QAction*>(QStringLiteral("copyPathsAsShellArgumentsAction")));
     menu.addAction(findChild<QAction*>(QStringLiteral("copyParentPathsAction")));
 
 #ifdef KERYTHING_WITH_KF6
@@ -4009,6 +4043,58 @@ void MainWindow::copyPaths()
 
     if (!paths.isEmpty()) {
         QApplication::clipboard()->setText(paths.join(QLatin1Char('\n')));
+    }
+}
+
+void MainWindow::copyPathsAsShellArguments()
+{
+    if (!model_ || !tableView_ || !tableView_->selectionModel()) {
+        return;
+    }
+
+    const QModelIndexList selectedRows =
+        tableView_->selectionModel()->selectedRows();
+
+    QStringList arguments;
+    arguments.reserve(selectedRows.size());
+
+    for (const QModelIndex& index : selectedRows) {
+        QString path;
+        const std::optional<QUrl> url = model_->localUrlForRow(index.row());
+
+        if (url) {
+            path = QDir::cleanPath(url->toLocalFile());
+        } else {
+            const QString displayPath = model_->data(
+                model_->index(index.row(), SearchResultColumn::Path),
+                Qt::DisplayRole
+            ).toString();
+
+            const QString fileName = model_->data(
+                model_->index(index.row(), SearchResultColumn::Name),
+                Qt::DisplayRole
+            ).toString();
+
+            if (displayPath.isEmpty()) {
+                continue;
+            }
+
+            path = displayPath;
+            if (!fileName.isEmpty()) {
+                if (!path.endsWith(QLatin1Char('/'))) {
+                    path += QLatin1Char('/');
+                }
+                path += fileName;
+            }
+        }
+
+        if (!path.isEmpty()) {
+            arguments.append(quotePosixShellArgument(path));
+        }
+    }
+
+    if (!arguments.isEmpty()) {
+        QApplication::clipboard()->setText(arguments.join(QLatin1Char(' ')));
     }
 }
 

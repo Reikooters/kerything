@@ -174,6 +174,11 @@ private Q_SLOTS:
     void copyPaths();
 
     /**
+     * @brief Copies the full paths of selected items as shell arguments to the clipboard.
+     */
+    void copyPathsAsShellArguments();
+
+    /**
      * @brief Copies the parent paths of selected items to the clipboard.
      */
     void copyParentPaths();

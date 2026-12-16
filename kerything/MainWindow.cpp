@@ -3757,6 +3757,7 @@ void MainWindow::contextMenuEvent(QContextMenuEvent *event)
     }
 
     KFileItemActions kdeFileActions;
+    kdeFileActions.setParentWidget(this);
     const bool hasKdeItems = !kdeItems.isEmpty();
 
     if (hasKdeItems) {

@@ -7,7 +7,7 @@ Usage: $0 [options]
 
 Build release artifacts for supported distributions.
 
-By default, this builds both variants for all configured targets:
+By default, this builds all supported variants for all configured targets:
 
   - Arch Linux KF6 tarball
   - Arch Linux Qt-only tarball
@@ -15,6 +15,7 @@ By default, this builds both variants for all configured targets:
   - Fedora Qt-only RPM via Podman
   - KDE Neon KF6 tarball via Podman
   - KDE Neon Qt-only tarball via Podman
+  - Ubuntu Qt-only tarball via Podman
 
 Options:
   --kf6-only        Build only KDE Frameworks 6 variants.
@@ -22,6 +23,7 @@ Options:
   --skip-archlinux  Skip Arch Linux tarballs.
   --skip-fedora     Skip Fedora RPMs.
   --skip-kdeneon    Skip KDE Neon tarballs.
+  --skip-ubuntu     Skip Ubuntu tarball.
   --rebuild-images  Rebuild Podman images before building Podman targets.
   -h, --help        Show this help text.
 
@@ -36,6 +38,7 @@ BUILD_QT_ONLY=true
 BUILD_ARCHLINUX=true
 BUILD_FEDORA=true
 BUILD_KDENEON=true
+BUILD_UBUNTU=true
 REBUILD_IMAGES=false
 
 while (( $# > 0 )); do
@@ -57,6 +60,9 @@ while (( $# > 0 )); do
         --skip-kdeneon)
             BUILD_KDENEON=false
             ;;
+        --skip-ubuntu)
+            BUILD_UBUNTU=false
+            ;;
         --rebuild-images)
             REBUILD_IMAGES=true
             ;;
@@ -74,13 +80,21 @@ while (( $# > 0 )); do
     shift
 done
 
-if [[ "$BUILD_KF6" != true && "$BUILD_QT_ONLY" != true ]]; then
-    echo "Error: Nothing to build; both KF6 and Qt-only variants are disabled." >&2
-    exit 1
+HAS_BUILD=false
+
+if [[ "$BUILD_ARCHLINUX" == true || "$BUILD_FEDORA" == true || "$BUILD_KDENEON" == true ]]; then
+    if [[ "$BUILD_KF6" == true || "$BUILD_QT_ONLY" == true ]]; then
+        HAS_BUILD=true
+    fi
 fi
 
-if [[ "$BUILD_ARCHLINUX" != true && "$BUILD_FEDORA" != true && "$BUILD_KDENEON" != true ]]; then
-    echo "Error: Nothing to build; all targets are disabled." >&2
+if [[ "$BUILD_UBUNTU" == true && "$BUILD_QT_ONLY" == true ]]; then
+    HAS_BUILD=true
+fi
+
+if [[ "$HAS_BUILD" != true ]]; then
+    echo "Error: Nothing to build for the selected targets and variants." >&2
+    echo "Note: Ubuntu supports only the Qt-only variant." >&2
     exit 1
 fi
 
@@ -130,6 +144,7 @@ echo "      Build Qt-only: $BUILD_QT_ONLY"
 echo "      Arch Linux:    $BUILD_ARCHLINUX"
 echo "      Fedora RPM:    $BUILD_FEDORA"
 echo "      KDE Neon:      $BUILD_KDENEON"
+echo "      Ubuntu target: $BUILD_UBUNTU (Qt-only variant required)"
 
 if [[ "$BUILD_ARCHLINUX" == true ]]; then
     if [[ "$BUILD_KF6" == true ]]; then
@@ -181,6 +196,14 @@ if [[ "$BUILD_KDENEON" == true ]]; then
             "$SCRIPT_DIR/podman/kdeneon/build-kdeneon.sh" \
             --qt-only "${PODMAN_IMAGE_ARGS[@]}"
     fi
+fi
+
+if [[ "$BUILD_UBUNTU" == true && "$BUILD_QT_ONLY" == true ]]; then
+    run_step \
+        "Building Ubuntu 24.04 Qt-only tarball via Podman" \
+        env OUTPUT_DIR="$OUTPUT_DIR" \
+        "$SCRIPT_DIR/podman/ubuntu/build-ubuntu.sh" \
+        --qt-only "${PODMAN_IMAGE_ARGS[@]}"
 fi
 
 echo

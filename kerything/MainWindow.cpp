@@ -716,7 +716,7 @@ MainWindow::MainWindow(
             ));
             openAction->setStatusTip(
                 hasMountedSelection
-                    ? QString()
+                    ? QStringLiteral("Open the selected items with their default applications")
                     : QStringLiteral("Device is not mounted. Mount the device to open this item.")
             );
         }
@@ -728,7 +728,7 @@ MainWindow::MainWindow(
             openLocAction->setStatusTip(
                 count == 1 && !hasMountedSelection
                     ? QStringLiteral("Device is not mounted. Mount the device to open its containing folder.")
-                    : QString()
+                    : QStringLiteral("Show the selected item in its containing folder")
             );
         }
 
@@ -738,7 +738,7 @@ MainWindow::MainWindow(
             openTerminalAction->setStatusTip(
                 count == 1 && !hasMountedSelection
                     ? QStringLiteral("Device is not mounted. Mount the device to open a terminal there.")
-                    : QString()
+                    : QStringLiteral("Open a terminal in the selected folder or the item's containing folder")
             );
         }
 
@@ -755,7 +755,7 @@ MainWindow::MainWindow(
             ));
             copyFilesAction->setStatusTip(
                 hasMountedSelection
-                    ? QString()
+                    ? QStringLiteral("Copy the selected items to the clipboard for pasting in a file manager")
                     : QStringLiteral("Device is not mounted. Mount the device to copy files.")
             );
         }
@@ -981,18 +981,21 @@ MainWindow::MainWindow(
     // New Window
     auto *newWindowAct = new QAction(QIcon::fromTheme("window-new"), "New Window", this);
     newWindowAct->setShortcut(QKeySequence::New);
+    newWindowAct->setStatusTip(QStringLiteral("Open a new Kerything window"));
     connect(newWindowAct, &QAction::triggered, this, &MainWindow::openNewWindowFromThisWindow);
     addAction(newWindowAct);
 
     // Close Window
     auto *closeWindowAct = new QAction(QIcon::fromTheme("window-close"), "Close Window", this);
     closeWindowAct->setShortcut(QKeySequence::Close);
+    closeWindowAct->setStatusTip(QStringLiteral("Close this window"));
     connect(closeWindowAct, &QAction::triggered, this, &QWidget::close);
     addAction(closeWindowAct);
 
     // Quit Kerything
     auto *quitAct = new QAction(QIcon::fromTheme("application-exit"), "Quit Kerything", this);
     quitAct->setShortcut(QKeySequence::Quit);
+    quitAct->setStatusTip(QStringLiteral("Quit Kerything and close all windows"));
     connect(quitAct, &QAction::triggered, this, [this]() {
          if (controller_) {
              controller_->quitApplication();
@@ -1006,6 +1009,7 @@ MainWindow::MainWindow(
     // Configure Kerything
     auto* configureAct = new QAction(QIcon::fromTheme("configure"), QStringLiteral("Configure Kerything..."), this);
     configureAct->setShortcut(QKeySequence::Preferences);
+    configureAct->setStatusTip(QStringLiteral("Open Kerything preferences"));
     connect(configureAct, &QAction::triggered, this, [this]() {
         if (controller_) {
             controller_->showPreferencesDialog();
@@ -1100,6 +1104,7 @@ MainWindow::MainWindow(
 
     // About Kerything
     auto *aboutAct = new QAction(QIcon::fromTheme("kerything"), "About Kerything", this);
+    aboutAct->setStatusTip(QStringLiteral("Show Kerything version, license, and contributor information"));
     connect(aboutAct, &QAction::triggered, this, &MainWindow::showAbout);
 
 #ifdef KERYTHING_ENABLE_MEMORY_STATS
@@ -1231,6 +1236,7 @@ MainWindow::MainWindow(
     auto *copyFileNamesAct = new QAction(QIcon::fromTheme("edit-copy"), "Copy File Name", this);
     copyFileNamesAct->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_C));
     copyFileNamesAct->setObjectName("copyFileNamesAction");
+    copyFileNamesAct->setStatusTip(QStringLiteral("Copy the selected file and folder names to the clipboard"));
     connect(copyFileNamesAct, &QAction::triggered, this, &MainWindow::copyFileNames);
     addAction(copyFileNamesAct);
 
@@ -1238,6 +1244,7 @@ MainWindow::MainWindow(
     auto *copyPathsAct = new QAction(QIcon::fromTheme("edit-copy-path"), "Copy Full Path", this);
     copyPathsAct->setShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_C));
     copyPathsAct->setObjectName("copyPathsAction");
+    copyPathsAct->setStatusTip(QStringLiteral("Copy the full paths of the selected items to the clipboard"));
     connect(copyPathsAct, &QAction::triggered, this, &MainWindow::copyPaths);
     addAction(copyPathsAct);
 
@@ -1257,6 +1264,9 @@ MainWindow::MainWindow(
     // Copy Parent Paths
     auto *copyParentPathsAct = new QAction(QIcon::fromTheme("edit-copy-path"), "Copy Parent Path", this);
     copyParentPathsAct->setObjectName("copyParentPathsAction");
+    copyParentPathsAct->setStatusTip(
+        QStringLiteral("Copy folder paths for the selected items, using each selected folder's own path")
+    );
     connect(copyParentPathsAct, &QAction::triggered, this, &MainWindow::copyParentPaths);
     addAction(copyParentPathsAct);
 
@@ -1323,6 +1333,7 @@ MainWindow::MainWindow(
         ),
         QStringLiteral("Sort by")
     );
+    sortByMenu->menuAction()->setStatusTip(QStringLiteral("Choose the result sort column and order"));
 
     sortColumnActionGroup_ = new QActionGroup(this);
     sortColumnActionGroup_->setExclusive(true);
@@ -1419,6 +1430,8 @@ MainWindow::MainWindow(
     indexMenu_->addSeparator();
     indexMenu_->addAction(autoRefreshLiveUpdatesAct_);
     rebuildIndexMenu();
+
+    refreshIndexMenu_->menuAction()->setStatusTip(QStringLiteral("Choose an individual index to refresh"));
 
     // Settings Menu
     auto* settingsMenu = menuBar()->addMenu(QStringLiteral("Settings"));
@@ -2114,6 +2127,7 @@ void MainWindow::rebuildFilterMenu()
     auto* allFilterAction = new QAction(QStringLiteral("All"), filterMenu_);
     allFilterAction->setCheckable(true);
     allFilterAction->setChecked(activeSearchFilterId_.isEmpty());
+    allFilterAction->setStatusTip(QStringLiteral("Clear the active filter and search all item types"));
     filterActionGroup->addAction(allFilterAction);
     filterMenu_->addAction(allFilterAction);
 
@@ -2202,6 +2216,7 @@ void MainWindow::rebuildFilterMenu()
         QStringLiteral("Save Current Search as Filter..."),
         filterMenu_
     );
+    saveSearchFilterAction_->setStatusTip(QStringLiteral("Save the current search text as a reusable filter"));
     saveSearchFilterAction_->setEnabled(searchLine_ && !searchLine_->text().trimmed().isEmpty());
     connect(saveSearchFilterAction_, &QAction::triggered, this, [this]() {
         if (!controller_ || !searchLine_) {
@@ -2221,6 +2236,7 @@ void MainWindow::rebuildFilterMenu()
     filterMenu_->addAction(saveSearchFilterAction_);
 
     auto* manageFiltersAction = new QAction(QStringLiteral("Manage Filters..."), filterMenu_);
+    manageFiltersAction->setStatusTip(QStringLiteral("Add, edit, or remove saved search filters"));
     connect(manageFiltersAction, &QAction::triggered, this, [this]() {
         if (controller_) {
             controller_->showPreferencesDialog(PreferencesDialogPage::Filters);

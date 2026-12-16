@@ -153,8 +153,20 @@ echo '--> Building binaries...'
 cmake --build build --parallel
 
 echo '--> Checking for missing dependencies...'
-ldd build/kerything | grep 'not found' || true
-ldd build/kerythingd | grep 'not found' || true
+for binary in build/kerything build/kerythingd; do
+    if ! dependencies="$(ldd "$binary" 2>&1)"; then
+        printf '%s\n' "$dependencies" >&2
+        echo "Error: Could not inspect shared libraries for $binary" >&2
+        exit 1
+    fi
+
+    printf '%s\n' "$dependencies"
+
+    if [[ "$dependencies" == *"not found"* ]]; then
+        echo "Error: Missing shared libraries for $binary" >&2
+        exit 1
+    fi
+done
 
 echo '--> Performing staged installation...'
 DESTDIR=/workspace/package cmake --install build

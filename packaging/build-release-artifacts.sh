@@ -15,7 +15,7 @@ By default, this builds all supported variants for all configured targets:
   - Fedora Qt-only RPM via Podman
   - KDE Neon KF6 tarball via Podman
   - KDE Neon Qt-only tarball via Podman
-  - Ubuntu Qt-only tarball via Podman
+  - Ubuntu Qt-only Debian package via Podman
 
 Options:
   --kf6-only        Build only KDE Frameworks 6 variants.
@@ -23,7 +23,7 @@ Options:
   --skip-archlinux  Skip Arch Linux tarballs.
   --skip-fedora     Skip Fedora RPMs.
   --skip-kdeneon    Skip KDE Neon tarballs.
-  --skip-ubuntu     Skip Ubuntu tarball.
+  --skip-ubuntu     Skip Ubuntu Debian package.
   --rebuild-images  Rebuild Podman images before building Podman targets.
   -h, --help        Show this help text.
 
@@ -200,9 +200,9 @@ fi
 
 if [[ "$BUILD_UBUNTU" == true && "$BUILD_QT_ONLY" == true ]]; then
     run_step \
-        "Building Ubuntu 24.04 Qt-only tarball via Podman" \
+        "Building Ubuntu 24.04 Qt-only Debian package via Podman" \
         env OUTPUT_DIR="$OUTPUT_DIR" \
-        "$SCRIPT_DIR/podman/ubuntu/build-ubuntu.sh" \
+        "$SCRIPT_DIR/podman/ubuntu-deb/build-ubuntu-deb.sh" \
         --qt-only "${PODMAN_IMAGE_ARGS[@]}"
 fi
 
@@ -220,7 +220,8 @@ if command -v find >/dev/null; then
         \( -name "kerything-v${VERSION}-*.tar.gz" \
         -o -name "kerything-qt-v${VERSION}-*.tar.gz" \
         -o -name "kerything-${VERSION}-*.rpm" \
-        -o -name "kerything-qt-${VERSION}-*.rpm" \) \
+        -o -name "kerything-qt-${VERSION}-*.rpm" \
+        -o -name "kerything-qt_${VERSION#v}-*ubuntu24.04_*.deb" \) \
         -printf " -> %p\n" |
         sort
 fi

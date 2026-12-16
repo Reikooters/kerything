@@ -3802,7 +3802,12 @@ void MainWindow::contextMenuEvent(QContextMenuEvent *event)
 #ifdef KERYTHING_WITH_KF6
     if (hasKdeItems) {
         menu.addSeparator();
-        kdeFileActions.addActionsTo(&menu);
+        kdeFileActions.addActionsTo(
+            &menu,
+            KFileItemActions::MenuActionSource::All,
+            {},
+            QStringList{QStringLiteral("setfoldericonitemaction")}
+        );
     } else if (!selectedRows.isEmpty() && mountedCount == 0) {
         menu.addSeparator();
 

@@ -2,7 +2,7 @@
 # Copyright (C) 2026  Reikooters <https://github.com/Reikooters>
 
 pkgname=kerything
-pkgver=2.9.0
+pkgver=2.10.0
 pkgrel=1
 pkgdesc='Fast file search for Linux block devices'
 arch=('x86_64')

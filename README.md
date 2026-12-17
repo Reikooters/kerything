@@ -593,7 +593,7 @@ If you already have Kerything installed, see [Upgrading](#upgrading) first.
 
 ```bash
 # Clone the repository
-git clone --branch v2.9.0 --depth 1 https://github.com/Reikooters/kerything.git
+git clone --branch v2.10.0 --depth 1 https://github.com/Reikooters/kerything.git
 
 # Enter the source code directory
 cd kerything
@@ -636,7 +636,7 @@ sudo pacman -S --needed \
   kxmlgui
 
 # Clone the repository
-git clone --branch v2.9.0 --depth 1 https://github.com/Reikooters/kerything.git
+git clone --branch v2.10.0 --depth 1 https://github.com/Reikooters/kerything.git
 
 # Enter the source code directory
 cd kerything
@@ -677,7 +677,7 @@ sudo pacman -S --needed \
   systemd-libs
 
 # Clone the repository
-git clone --branch v2.9.0 --depth 1 https://github.com/Reikooters/kerything.git
+git clone --branch v2.10.0 --depth 1 https://github.com/Reikooters/kerything.git
 
 # Enter the source code directory
 cd kerything
@@ -708,14 +708,14 @@ the required runtime dependencies from your configured Ubuntu repositories.
 
 #### Download and install
 
-Download `kerything-qt_2.9.0-1ubuntu24.04_amd64.deb` from the
+Download `kerything-qt_2.10.0-1ubuntu24.04_amd64.deb` from the
 [GitHub releases page](https://github.com/Reikooters/kerything/releases).
 
 From the directory containing the downloaded package, run:
 
 ```bash
 sudo apt update
-sudo apt install ./kerything-qt_2.9.0-1ubuntu24.04_amd64.deb
+sudo apt install ./kerything-qt_2.10.0-1ubuntu24.04_amd64.deb
 ```
 
 If you previously installed Kerything manually, uninstall that copy first.
@@ -805,7 +805,7 @@ Clone the repo:
 
 ```bash
 # Clone the repository
-git clone --branch v2.9.0 --depth 1 https://github.com/Reikooters/kerything.git
+git clone --branch v2.10.0 --depth 1 https://github.com/Reikooters/kerything.git
 
 # Enter the source code directory
 cd kerything

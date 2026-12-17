@@ -38,14 +38,14 @@ The platform plugin packages provide support for X11/Xorg and Wayland sessions.
 
 #### Download and install
 
-Download `kerything-qt-v2.10.0-ubuntu24.04-amd64.tar.gz` from the
+Download `kerything-qt-2.10.0-ubuntu24.04-amd64.tar.gz` from the
 [GitHub releases page](https://github.com/Reikooters/kerything/releases).
 
 From the directory containing the downloaded archive, run:
 
 ```bash
 sudo tar --extract --gzip \
-  --file=kerything-qt-v2.10.0-ubuntu24.04-amd64.tar.gz \
+  --file=kerything-qt-2.10.0-ubuntu24.04-amd64.tar.gz \
   --directory=/ \
   --no-same-owner \
   --no-overwrite-dir \

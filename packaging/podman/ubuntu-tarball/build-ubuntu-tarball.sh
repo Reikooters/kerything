@@ -76,7 +76,7 @@ podman run --rm -i \
 set -euo pipefail
 
 ARCH="$(dpkg --print-architecture)"
-ARTIFACT="kerything-qt-v${VERSION}-ubuntu24.04-${ARCH}.tar.gz"
+ARTIFACT="kerything-qt-${VERSION}-ubuntu24.04-${ARCH}.tar.gz"
 
 cmake -S /src -B build \
     -G Ninja \

@@ -67,7 +67,7 @@ fi
 OUTPUT_DIR="$PROJECT_ROOT/releases"
 BUILD_DIR="$PROJECT_ROOT/build-archlinux-$VARIANT"
 PACKAGE_DIR="$PROJECT_ROOT/package-archlinux-$VARIANT"
-TARBALL_NAME="${PACKAGE_NAME}-v${VERSION}-archlinux-x86_64.tar.gz"
+TARBALL_NAME="${PACKAGE_NAME}-${VERSION}-archlinux-x86_64.tar.gz"
 
 echo "====> Starting Arch Linux release build pipeline..."
 echo "      Version: $VERSION"

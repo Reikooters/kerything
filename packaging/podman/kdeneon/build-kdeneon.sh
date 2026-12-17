@@ -97,7 +97,7 @@ fi
 IMAGE_NAME="kerything-kdeneon-build"
 VOLUME_NAME="kerything-kdeneon-build-${VARIANT}-$$"
 OUTPUT_DIR="${OUTPUT_DIR:-$PROJECT_ROOT/releases}"
-TARBALL_NAME="${PACKAGE_NAME}-v${VERSION}-kdeneon-x86_64.tar.gz"
+TARBALL_NAME="${PACKAGE_NAME}-${VERSION}-kdeneon-x86_64.tar.gz"
 
 cleanup() {
     echo "====> Cleaning up scratch volume..."

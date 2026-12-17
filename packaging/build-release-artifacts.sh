@@ -217,8 +217,8 @@ if command -v find >/dev/null; then
     echo
     echo "Built artifacts:"
     find "$OUTPUT_DIR" -maxdepth 1 -type f \
-        \( -name "kerything-v${VERSION}-*.tar.gz" \
-        -o -name "kerything-qt-v${VERSION}-*.tar.gz" \
+        \( -name "kerything-${VERSION}-*.tar.gz" \
+        -o -name "kerything-qt-${VERSION}-*.tar.gz" \
         -o -name "kerything-${VERSION}-*.rpm" \
         -o -name "kerything-qt-${VERSION}-*.rpm" \
         -o -name "kerything-qt_${VERSION#v}-*ubuntu24.04_*.deb" \) \

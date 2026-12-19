@@ -9112,59 +9112,56 @@ std::vector<IndexController::RecordHandle> IndexController::sortSearchResults(
 
         std::vector<NameKey> keys(results.size());
 
-        {
-            std::shared_lock lock(indexMutex_);
+        // Keep the backing name pools alive and unchanged until sorting finishes.
+        std::shared_lock lock(indexMutex_);
 
-            for (size_t i = 0; i < results.size(); ++i) {
-                const auto& handle = results[i];
-                auto& key = keys[i];
+        for (size_t i = 0; i < results.size(); ++i) {
+            const auto& handle = results[i];
+            auto& key = keys[i];
 
-                const auto* device = deviceIndexUnlocked(handle.indexId);
-                if (!device ||
-                    !device->isReady ||
-                    static_cast<uint8_t>(device->generation) != handle.generation ||
-                    handle.recordIdx >= device->fileRecords.size() ||
-                    device->isDeletedRecord(handle.recordIdx)) {
-                    continue;
-                }
-
-                const auto& record = device->fileRecords[handle.recordIdx];
-
-                if (record.nameOffset + record.nameLen > device->stringPool.size()) {
-                    continue;
-                }
-
-                key.nameKey = device->lowercaseRecordName(record, handle.recordIdx);
-                key.valid = true;
+            const auto* device = deviceIndexUnlocked(handle.indexId);
+            if (!device ||
+                !device->isReady ||
+                static_cast<uint8_t>(device->generation) != handle.generation ||
+                handle.recordIdx >= device->fileRecords.size() ||
+                device->isDeletedRecord(handle.recordIdx)) {
+                continue;
             }
+
+            const auto& record = device->fileRecords[handle.recordIdx];
+
+            const std::size_t offset = record.nameOffset;
+            if (offset > device->stringPool.size() ||
+                record.nameLen > device->stringPool.size() - offset) {
+                continue;
+            }
+
+            key.nameKey = device->lowercaseRecordName(record, handle.recordIdx);
+            key.valid = true;
         }
 
 #ifdef KERYTHING_ENABLE_LOGGING
         keyBuildMs = elapsedMsSince(keyBuildStart);
 #endif
 
-        auto lessByIndex = [&](uint32_t lhs, uint32_t rhs) {
+        const bool descending = (sortOrder != Qt::AscendingOrder);
+
+        sortOrderIndices([&](uint32_t lhs, uint32_t rhs) {
             const auto& a = keys[lhs];
             const auto& b = keys[rhs];
 
-            if (!a.valid || !b.valid) {
-                return handleLess(results[lhs], results[rhs]);
+            if (a.valid != b.valid) {
+                return a.valid;
             }
 
             if (a.nameKey != b.nameKey) {
-                return a.nameKey < b.nameKey;
+                return descending ? (b.nameKey < a.nameKey) : (a.nameKey < b.nameKey);
             }
 
-            return handleLess(results[lhs], results[rhs]);
-        };
-
-        if (sortOrder == Qt::AscendingOrder) {
-            sortOrderIndices(lessByIndex);
-        } else {
-            sortOrderIndices([&](uint32_t lhs, uint32_t rhs) {
-                return lessByIndex(rhs, lhs);
-            });
-        }
+            return descending
+                ? handleLess(results[rhs], results[lhs])
+                : handleLess(results[lhs], results[rhs]);
+        });
     } else if (column == SearchResultColumn::Path) {
         struct PathKey {
             std::string pathKey;

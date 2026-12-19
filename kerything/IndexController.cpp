@@ -4383,13 +4383,14 @@ IndexController::LiveUpdateApplyResult IndexController::applyLiveUpdateOperation
                         : targetIndex->directoryRecordIdxForFsIndex(pendingUpsert.parentInode);
 
                     if (selfParent) {
-                        DeviceIndex::reportInvalidParentChain();
+                        targetIndex->reportInvalidParentChain(
+                            recordIdx, recordIdx, "live move rejected: self-parenting");
                     }
 
                     if (selfParent || (destinationParent && !targetIndex->walkParentChain(
                             *destinationParent, [&](uint32_t ancestor) {
                                 return ancestor != recordIdx;
-                            }))) {
+                            }, "live move rejected: destination is within source subtree"))) {
                         // Keep both records intact and stop the paired upsert from
                         // applying the same invalid move through the fallback path.
                         consumedUpserts[matchingUpsertIdx] = 1;

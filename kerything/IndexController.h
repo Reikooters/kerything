@@ -2187,20 +2187,37 @@ public:
             return &it->second;
         }
 
-        static void reportInvalidParentChain()
+        void reportInvalidParentChain(
+            uint32_t startRecordIdx,
+            uint32_t currentRecordIdx,
+            const char* reason
+        ) const
         {
             static std::atomic<uint64_t> failures{0};
             const uint64_t count = failures.fetch_add(1, std::memory_order_relaxed) + 1;
             // Report the first failure and successive powers of two.
             if (count != 0 && (count & (count - 1)) == 0) {
-                qWarning("Kerything: invalid parent chain (cumulative hits: %llu)",
+                qWarning("Kerything: invalid parent chain: device=%s generation=%llu "
+                         "startRecord=%u currentRecord=%u reason=%s "
+                         "recordCount=%zu stringPoolSize=%zu (cumulative hits: %llu)",
+                         deviceId.toUtf8().constData(),
+                         static_cast<unsigned long long>(generation),
+                         static_cast<unsigned int>(startRecordIdx),
+                         static_cast<unsigned int>(currentRecordIdx),
+                         reason, fileRecords.size(), stringPool.size(),
                          static_cast<unsigned long long>(count));
             }
         }
 
         template<typename Visit>
-        [[nodiscard]] bool walkParentChain(uint32_t current, Visit visit) const
+        [[nodiscard]] bool walkParentChain(
+            uint32_t current,
+            Visit visit,
+            const char* visitFailureReason = "visitor rejected record"
+        ) const
         {
+            const uint32_t startRecordIdx = current;
+
             // Compare against a checkpoint at exponentially increasing intervals.
             // This detects cycles in one pass without a visited set.
             uint32_t checkpoint = current;
@@ -2208,9 +2225,16 @@ public:
             uint64_t steps = 0;
 
             while (current != 0xFFFFFFFF) {
-                if (current >= fileRecords.size() || isDeletedRecord(current) ||
-                    !visit(current)) {
-                    reportInvalidParentChain();
+                if (current >= fileRecords.size()) {
+                    reportInvalidParentChain(startRecordIdx, current, "record index out of bounds");
+                    return false;
+                }
+                if (isDeletedRecord(current)) {
+                    reportInvalidParentChain(startRecordIdx, current, "deleted record");
+                    return false;
+                }
+                if (!visit(current)) {
+                    reportInvalidParentChain(startRecordIdx, current, visitFailureReason);
                     return false;
                 }
 
@@ -2225,7 +2249,8 @@ public:
                 }
 
                 if (next == checkpoint) {
-                    reportInvalidParentChain();
+                    reportInvalidParentChain(startRecordIdx, current,
+                                             next == current ? "invalid self-parent" : "parent cycle");
                     return false;
                 }
 
@@ -2261,7 +2286,7 @@ public:
                     totalLength += 1 + record.nameLen;
                 }
                 return true;
-            });
+            }, "record name slice out of bounds");
             if (!valid) {
                 return std::nullopt;
             }

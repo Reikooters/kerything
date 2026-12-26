@@ -39,9 +39,9 @@ public:
 
     [[nodiscard]] bool hasSavedIndex(const QString& deviceId) const;
     [[nodiscard]] SavedIndexInfo savedIndexInfo(const QString& deviceId) const;
+    [[nodiscard]] QString indexDirectory() const;
 
 private:
-    [[nodiscard]] QString indexDirectory() const;
     [[nodiscard]] QString pathForDeviceId(const QString& deviceId) const;
     [[nodiscard]] static QString fileSafeDeviceId(const QString& deviceId);
 };

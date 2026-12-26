@@ -3413,6 +3413,7 @@ quint64 IndexController::addDevice(
             deviceIndex.indexedFsNamespaces.clear();
             deviceIndex.stringPool.clear();
             deviceIndex.deletedRecordBits.clear();
+            deviceIndex.deletedRecordCount = 0;
             deviceIndex.lowercaseStringPool.clear();
             deviceIndex.lowercaseNameOffsetByRecord.clear();
             deviceIndex.trigramRanges.clear();
@@ -5008,6 +5009,7 @@ bool IndexController::addDeviceFromCoreSnapshot(CoreSnapshot snapshot)
         deviceIndex->fileRecordNamespaces = std::move(snapshot.fileRecordNamespaces);
         deviceIndex->stringPool = std::move(snapshot.stringPool);
         deviceIndex->deletedRecordBits = std::move(snapshot.deletedRecordBits);
+        deviceIndex->recomputeDeletedRecordCount();
 
         DeviceIndex* raw = deviceIndex.get();
         indexByIndexId_.emplace(indexId, std::move(deviceIndex));
@@ -5254,15 +5256,8 @@ QString IndexController::memoryStatsText() const
         const std::size_t fsIndexStoredRecordRefs =
             device.fsIndexStoredRefCount();
 
-        std::size_t fsIndexRecordsOmittedBecauseDeleted = 0;
-
-        for (uint32_t recordIdx = 0;
-             recordIdx < static_cast<uint32_t>(device.fileRecords.size());
-             ++recordIdx) {
-            if (device.isDeletedRecord(recordIdx)) {
-                ++fsIndexRecordsOmittedBecauseDeleted;
-            }
-             }
+        const std::size_t fsIndexRecordsOmittedBecauseDeleted =
+            device.deletedRecordCount;
 
         const FsIndexKeyWidthStats fsIndexKeyWidthStats =
             calculateFsIndexKeyWidthStats(device);
@@ -6110,7 +6105,7 @@ QString IndexController::memoryStatsText() const
     return text;
 }
 
-std::vector<IndexSummary> IndexController::indexSummaries() const
+std::vector<IndexSummary> IndexController::indexSummaries(bool includeSavedIndexInfo) const
 {
     std::vector<IndexSummary> summaries;
     SavedIndexInfoProvider savedIndexInfoProvider;
@@ -6128,15 +6123,8 @@ std::vector<IndexSummary> IndexController::indexSummaries() const
             }
 
             const DeviceIndex& device = *deviceIndexPtr;
-
-            qsizetype deletedRecordCount = 0;
-            for (uint32_t recordIdx = 0;
-                 recordIdx < static_cast<uint32_t>(device.fileRecords.size());
-                 ++recordIdx) {
-                if (device.isDeletedRecord(recordIdx)) {
-                    ++deletedRecordCount;
-                }
-            }
+            const qsizetype deletedRecordCount =
+                static_cast<qsizetype>(device.deletedRecordCount);
 
             QString displayName = device.primaryMountPoint.trimmed();
 
@@ -6174,19 +6162,23 @@ std::vector<IndexSummary> IndexController::indexSummaries() const
             });
         }
 
-        savedIndexInfoProvider = savedIndexInfoProvider_;
+        if (includeSavedIndexInfo) {
+            savedIndexInfoProvider = savedIndexInfoProvider_;
+        }
     }
 
-    for (IndexSummary& summary : summaries) {
-        if (!savedIndexInfoProvider || summary.deviceId.isEmpty()) {
-            continue;
+    if (includeSavedIndexInfo && savedIndexInfoProvider) {
+        for (IndexSummary& summary : summaries) {
+            if (summary.deviceId.isEmpty()) {
+                continue;
+            }
+
+            const SavedIndexInfo savedInfo = savedIndexInfoProvider(summary.deviceId);
+
+            summary.savedIndexAvailable = savedInfo.available;
+            summary.savedIndexSizeBytes = savedInfo.sizeBytes;
+            summary.savedIndexModifiedAt = savedInfo.modifiedAt;
         }
-
-        const SavedIndexInfo savedInfo = savedIndexInfoProvider(summary.deviceId);
-
-        summary.savedIndexAvailable = savedInfo.available;
-        summary.savedIndexSizeBytes = savedInfo.sizeBytes;
-        summary.savedIndexModifiedAt = savedInfo.modifiedAt;
     }
 
     std::ranges::sort(
@@ -6197,6 +6189,73 @@ std::vector<IndexSummary> IndexController::indexSummaries() const
     );
 
     return summaries;
+}
+
+bool IndexController::isInodeDirectChildOfParentInode(
+    const QString& deviceId,
+    quint64 fsNamespace,
+    quint64 inode,
+    quint64 parentInode,
+    quint64 parentFsNamespace
+) const {
+    if (deviceId.isEmpty() || inode == 0 || parentInode == 0) {
+        return false;
+    }
+
+    std::shared_lock lock(indexMutex_);
+
+    const DeviceIndex* targetIndex = nullptr;
+    for (const auto& [indexId, deviceIndex] : indexByIndexId_) {
+        Q_UNUSED(indexId);
+        if (deviceIndex && deviceIndex->deviceId == deviceId) {
+            targetIndex = deviceIndex.get();
+            break;
+        }
+    }
+
+    if (!targetIndex || !targetIndex->isReady) {
+        return false;
+    }
+
+    if (targetIndex->hasFileRecordNamespaces()) {
+        if (fsNamespace == 0) {
+            return false;
+        }
+
+        const std::optional<uint32_t> recordIdx =
+            targetIndex->recordIdxForNamespacedFsIndex(fsNamespace, inode);
+
+        if (!recordIdx || *recordIdx >= targetIndex->fileRecords.size() ||
+            *recordIdx >= targetIndex->fileRecordNamespaces.size()) {
+            return false;
+        }
+
+        const quint64 expectedParentNs = parentFsNamespace != 0 ? parentFsNamespace : fsNamespace;
+        return targetIndex->fileRecords[*recordIdx].parentFsIndex == parentInode &&
+               targetIndex->fileRecordNamespaces[*recordIdx].parentFsNamespace == expectedParentNs;
+    }
+
+    const std::vector<uint32_t>* recordIndices =
+        targetIndex->recordIndicesForFsIndex(inode);
+
+    if (!recordIndices || recordIndices->empty()) {
+        return false;
+    }
+
+    bool sawLiveRecord = false;
+    for (const uint32_t recordIdx : *recordIndices) {
+        if (recordIdx >= targetIndex->fileRecords.size() ||
+            targetIndex->isDeletedRecord(recordIdx)) {
+            continue;
+        }
+
+        sawLiveRecord = true;
+        if (targetIndex->fileRecords[recordIdx].parentFsIndex != parentInode) {
+            return false;
+        }
+    }
+
+    return sawLiveRecord;
 }
 
 bool IndexController::contains(std::string_view haystack, std::string_view needle) {

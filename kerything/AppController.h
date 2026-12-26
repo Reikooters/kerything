@@ -102,6 +102,12 @@ private:
     void cleanupWindows();
     void trimSortScratchAllWindows();
     void updateOpenPreferencesDialog();
+    void schedulePreferencesDialogRefresh();
+    [[nodiscard]] bool isBatchOnlyOwnPersistenceFiles(
+        const QString& deviceId,
+        const std::vector<LiveUpdateOperation>& operations
+    );
+    void invalidatePersistenceDirCache();
     void setupTrayIcon();
     void updateTrayIcon();
     void showCloseToTrayMessageOnce();
@@ -208,7 +214,14 @@ private:
     QTimer liveMetadataRefreshTimer_;
     QTimer dirtyIndexSaveQuietTimer_;
     QTimer dirtyIndexSaveMaxTimer_;
+    QTimer preferencesDialogRefreshTimer_;
     bool liveUpdateRefreshPausedDirty_ = false;
+
+    quint64 persistenceDirDev_ = 0;
+    quint64 persistenceDirInode_ = 0;
+    quint64 persistenceDirFsNamespace_ = 0;
+    QString persistenceDirDeviceId_;
+    bool persistenceDirDeviceIdResolved_ = false;
 
     QSystemTrayIcon* trayIcon_ = nullptr;
     QMenu* trayMenu_ = nullptr;

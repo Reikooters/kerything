@@ -81,6 +81,7 @@ private Q_SLOTS:
     void onDisconnected();
     void onReadyRead();
     void onBytesWritten(qint64 bytes);
+    void drainIncomingData();
     void onError(QLocalSocket::LocalSocketError);
 
 private:
@@ -91,6 +92,7 @@ private:
 
     bool enqueueFramedMessage(QByteArray frame);
     bool flushOutgoingQueue();
+    void drainRemainingBeforeDisconnect();
     void resetConnectionState();
     void setConnectedState(bool connected);
     void setReadyState(bool ready);
@@ -115,6 +117,7 @@ private:
     QLocalSocket socket_;
     SocketFramer framer_;
     QTimer reconnectTimer_;
+    QTimer drainTimer_;
     bool connected_ = false;
     bool ready_ = false;
     bool shuttingDown_ = false;

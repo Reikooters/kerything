@@ -79,7 +79,6 @@ private:
     void handleSetLiveUpdateDevices(const QByteArray& payload);
 
     bool sendFrame(Protocol::MessageType type, quint32 requestId, const QByteArray& payload);
-    QByteArray encodeFrame(Protocol::MessageType type, quint32 requestId, const QByteArray& payload) const;
     void handleWriteFailure(const QString& reason);
     void cancelAllJobs();
 

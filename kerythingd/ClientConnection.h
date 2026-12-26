@@ -68,6 +68,7 @@ Q_SIGNALS:
 
 private Q_SLOTS:
     void onReadyRead();
+    void onSocketError(QLocalSocket::LocalSocketError error);
     void onDisconnected();
 
 private:
@@ -77,8 +78,9 @@ private:
     void handleListKnownDevices(quint32 requestId);
     void handleSetLiveUpdateDevices(const QByteArray& payload);
 
-    bool sendFrame(Protocol::MessageType type, quint32 requestId, const QByteArray& payload) const;
+    bool sendFrame(Protocol::MessageType type, quint32 requestId, const QByteArray& payload);
     QByteArray encodeFrame(Protocol::MessageType type, quint32 requestId, const QByteArray& payload) const;
+    void handleWriteFailure(const QString& reason);
     void cancelAllJobs();
 
     QPointer<QLocalSocket> socket_;

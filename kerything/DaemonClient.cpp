@@ -16,6 +16,7 @@ DaemonClient::DaemonClient(AppController* controller, QObject* parent)
     connect(&socket_, &QLocalSocket::connected, this, &DaemonClient::onConnected);
     connect(&socket_, &QLocalSocket::disconnected, this, &DaemonClient::onDisconnected);
     connect(&socket_, &QLocalSocket::readyRead, this, &DaemonClient::onReadyRead);
+    connect(&socket_, &QLocalSocket::bytesWritten, this, &DaemonClient::onBytesWritten);
     connect(&socket_, &QLocalSocket::errorOccurred, this, &DaemonClient::onError);
 
     reconnectTimer_.setSingleShot(true);
@@ -61,30 +62,16 @@ bool DaemonClient::sendRequest(Protocol::MessageType type, const QByteArray& pay
         return false;
     }
 
+    if (nextRequestId_ == 0) {
+        nextRequestId_ = 1;
+    }
     const quint32 requestId = nextRequestId_++;
 
     if (requestIdOut) {
         *requestIdOut = requestId;
     }
 
-    PendingRequest req;
-    req.requestId = requestId;
-    req.bytes = Protocol::packMessage(type, requestId, payload);;
-
-    pendingRequests_.insert(requestId, QStringLiteral("pending"));
-
-    if (!connected_ || !ready_) {
-        outgoingQueue_.enqueue(std::move(req));
-        return true;
-    }
-
-    const qint64 written = socket_.write(req.bytes);
-    if (written != req.bytes.size()) {
-        outgoingQueue_.enqueue(std::move(req));
-        return false;
-    }
-
-    return true;
+    return enqueueFramedMessage(Protocol::packMessage(type, requestId, payload));
 }
 
 bool DaemonClient::cancelRequest(quint32 requestId)
@@ -93,31 +80,24 @@ bool DaemonClient::cancelRequest(quint32 requestId)
         return false;
     }
 
-    Protocol::MessageHeader header{};
-    header.type = static_cast<quint16>(Protocol::MessageType::CancelRequest);
-    header.requestId = requestId;
-    header.payloadSize = 0;
+    return enqueueFramedMessage(
+        Protocol::packMessage(Protocol::MessageType::CancelRequest, requestId, {})
+    );
+}
 
-    QByteArray bytes;
-    QDataStream out(&bytes, QIODevice::WriteOnly);
-    out.setByteOrder(QDataStream::BigEndian);
-    out.setVersion(QDataStream::Qt_6_0);
+bool DaemonClient::enqueueFramedMessage(QByteArray frame)
+{
+    if (shuttingDown_ || frame.isEmpty()) {
+        return false;
+    }
 
-    out << header.magic
-        << header.version
-        << header.type
-        << header.requestId
-        << header.payloadSize;
+    outgoingQueue_.enqueue(PendingWrite{std::move(frame), 0});
 
     if (!connected_ || !ready_) {
-        PendingRequest req;
-        req.requestId = requestId;
-        req.bytes = bytes;
-        outgoingQueue_.enqueue(std::move(req));
         return true;
     }
 
-    return socket_.write(bytes) == bytes.size();
+    return flushOutgoingQueue();
 }
 
 bool DaemonClient::setLiveUpdateDevices(const QStringList& deviceIds)
@@ -186,6 +166,15 @@ void DaemonClient::onReadyRead()
     }
 }
 
+void DaemonClient::onBytesWritten(qint64 bytes)
+{
+    Q_UNUSED(bytes);
+
+    if (!outgoingQueue_.isEmpty()) {
+        flushOutgoingQueue();
+    }
+}
+
 void DaemonClient::onError(QLocalSocket::LocalSocketError)
 {
     if (shuttingDown_) {
@@ -207,25 +196,47 @@ void DaemonClient::onError(QLocalSocket::LocalSocketError)
     scheduleReconnect();
 }
 
-void DaemonClient::flushOutgoingQueue()
+bool DaemonClient::flushOutgoingQueue()
 {
-    if (shuttingDown_ || !connected_ || !ready_) {
-        return;
+    if (shuttingDown_ || !connected_ || !ready_ ||
+        socket_.state() != QLocalSocket::ConnectedState ||
+        !socket_.isWritable()) {
+        return false;
     }
 
     while (!outgoingQueue_.isEmpty()) {
-        const PendingRequest req = outgoingQueue_.head();
+        PendingWrite& front = outgoingQueue_.head();
+        const qsizetype remaining = front.bytes.size() - front.offset;
 
-        const qint64 written = socket_.write(req.bytes);
-        if (written != req.bytes.size()) {
-            socket_.flush();
-            return;
+        if (remaining <= 0) {
+            outgoingQueue_.dequeue();
+            continue;
+        }
+
+        const qint64 written = socket_.write(front.bytes.constData() + front.offset, remaining);
+        if (written < 0) {
+            std::cerr << "Daemon socket write error: "
+                      << socket_.errorString().toStdString()
+                      << "\n";
+            resetConnectionState();
+            socket_.abort();
+            scheduleReconnect();
+            return false;
+        }
+
+        if (written == 0) {
+            return true;
+        }
+
+        front.offset += static_cast<qsizetype>(written);
+        if (front.offset < front.bytes.size()) {
+            return true;
         }
 
         outgoingQueue_.dequeue();
     }
 
-    socket_.flush();
+    return true;
 }
 
 void DaemonClient::resetConnectionState()
@@ -234,7 +245,6 @@ void DaemonClient::resetConnectionState()
     setConnectedState(false);
 
     framer_ = SocketFramer{};
-    pendingRequests_.clear();
     outgoingQueue_.clear();
 }
 
@@ -654,7 +664,6 @@ void DaemonClient::handleScanCompleted(const Protocol::MessageHeader& header, co
               << "\n";
 #endif
 
-    pendingRequests_.remove(header.requestId);
     Q_EMIT scanCompleted(header.requestId, deviceId, devNode, fsType);
 }
 
@@ -668,7 +677,7 @@ void DaemonClient::handleScanCancelled(const Protocol::MessageHeader& header, co
     in >> deviceId;
 
     if (in.status() != QDataStream::Ok) {
-        std::cerr << "Malformed ScanCompleted payload\n";
+        std::cerr << "Malformed ScanCancelled payload\n";
         return;
     }
 
@@ -678,7 +687,6 @@ void DaemonClient::handleScanCancelled(const Protocol::MessageHeader& header, co
               << "\n";
 #endif
 
-    pendingRequests_.remove(header.requestId);
     Q_EMIT scanCancelled(header.requestId, deviceId);
 }
 

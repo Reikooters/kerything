@@ -6,7 +6,6 @@
 
 #include "SocketFramer.h"
 
-#include <QHash>
 #include <QLocalSocket>
 #include <QObject>
 #include <QQueue>
@@ -81,15 +80,17 @@ private Q_SLOTS:
     void onConnected();
     void onDisconnected();
     void onReadyRead();
+    void onBytesWritten(qint64 bytes);
     void onError(QLocalSocket::LocalSocketError);
 
 private:
-    struct PendingRequest {
+    struct PendingWrite {
         QByteArray bytes;
-        quint32 requestId = 0;
+        qsizetype offset = 0;
     };
 
-    void flushOutgoingQueue();
+    bool enqueueFramedMessage(QByteArray frame);
+    bool flushOutgoingQueue();
     void resetConnectionState();
     void setConnectedState(bool connected);
     void setReadyState(bool ready);
@@ -119,8 +120,7 @@ private:
     bool shuttingDown_ = false;
 
     quint32 nextRequestId_ = 1;
-    QHash<quint32, QString> pendingRequests_;
-    QQueue<PendingRequest> outgoingQueue_;
+    QQueue<PendingWrite> outgoingQueue_;
 };
 
 #endif //KERYTHING_DAEMONCLIENT_H

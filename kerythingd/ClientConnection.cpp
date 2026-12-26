@@ -17,6 +17,9 @@ ClientConnection::ClientConnection(QLocalSocket* socket, QObject* parent)
       socket_(socket)
 {
     Q_ASSERT(socket_);
+    // Reparent the accepted socket so it is destroyed with this connection
+    // rather than leaking on QLocalServer / Server across client disconnects.
+    socket_->setParent(this);
 
     qRegisterMetaType<std::vector<FileRecord>>("std::vector<FileRecord>");
     qRegisterMetaType<std::vector<FileRecordNamespace>>("std::vector<FileRecordNamespace>");
@@ -25,6 +28,9 @@ ClientConnection::ClientConnection(QLocalSocket* socket, QObject* parent)
 
     connect(socket_, &QLocalSocket::readyRead,
             this, &ClientConnection::onReadyRead);
+
+    connect(socket_, &QLocalSocket::errorOccurred,
+            this, &ClientConnection::onSocketError);
 
     connect(socket_, &QLocalSocket::disconnected,
             this, &ClientConnection::onDisconnected);
@@ -45,6 +51,14 @@ ClientConnection::ClientConnection(QLocalSocket* socket, QObject* parent)
                 const QStringList& mountPoints,
                 const QString& primaryMountPoint
             ) {
+                const auto it = activeJobs_.find(requestId);
+                if (shuttingDown_ ||
+                    it == activeJobs_.end() ||
+                    !it.value() ||
+                    it.value()->cancelled.load(std::memory_order_acquire)) {
+                    return;
+                }
+
                 sendScanStarted(
                     requestId,
                     deviceId,
@@ -58,39 +72,96 @@ ClientConnection::ClientConnection(QLocalSocket* socket, QObject* parent)
 
     connect(scannerWorker_, &ScannerWorker::scanProgress,
             this, [this](quint32 requestId, const Protocol::ScanProgress& progress) {
+                const auto it = activeJobs_.find(requestId);
+                if (shuttingDown_ ||
+                    it == activeJobs_.end() ||
+                    !it.value() ||
+                    it.value()->cancelled.load(std::memory_order_acquire)) {
+                    return;
+                }
+
                 sendScanProgress(requestId, progress);
             });
 
     connect(scannerWorker_, &ScannerWorker::scanFileRecordChunkReady,
             this, [this](quint32 requestId, const std::vector<FileRecord>& fileRecordChunk) {
+                const auto it = activeJobs_.find(requestId);
+                if (shuttingDown_ ||
+                    it == activeJobs_.end() ||
+                    !it.value() ||
+                    it.value()->cancelled.load(std::memory_order_acquire)) {
+                    return;
+                }
+
                 sendScanFileRecordChunk(requestId, fileRecordChunk);
             });
 
     connect(scannerWorker_, &ScannerWorker::scanFileRecordNamespaceChunkReady,
             this, [this](quint32 requestId, const std::vector<FileRecordNamespace>& namespaceChunk) {
+                const auto it = activeJobs_.find(requestId);
+                if (shuttingDown_ ||
+                    it == activeJobs_.end() ||
+                    !it.value() ||
+                    it.value()->cancelled.load(std::memory_order_acquire)) {
+                    return;
+                }
+
                 sendScanFileRecordNamespaceChunk(requestId, namespaceChunk);
             });
 
     connect(scannerWorker_, &ScannerWorker::scanStringPoolChunkReady,
             this, [this](quint32 requestId, const std::vector<char>& stringPoolChunk) {
+                const auto it = activeJobs_.find(requestId);
+                if (shuttingDown_ ||
+                    it == activeJobs_.end() ||
+                    !it.value() ||
+                    it.value()->cancelled.load(std::memory_order_acquire)) {
+                    return;
+                }
+
                 sendScanStringPoolChunk(requestId, stringPoolChunk);
             });
 
     connect(scannerWorker_, &ScannerWorker::scanCompleted,
             this, [this](quint32 requestId, const QString& deviceId, const QString& devNode, const QString& fsType) {
-                activeJobs_.remove(requestId);
+                const std::shared_ptr<ScanJob> job = activeJobs_.take(requestId);
+                if (shuttingDown_) {
+                    return;
+                }
+
+                // If CancelRequest arrived while final chunks and scanCompleted were
+                // already queued, those chunks were dropped; never emit a truncated
+                // ScanCompleted for a cancelled job.
+                if (job && job->cancelled.load(std::memory_order_acquire)) {
+                    sendScanCancelled(requestId, deviceId);
+                    return;
+                }
+
                 sendScanCompleted(requestId, deviceId, devNode, fsType);
             });
 
     connect(scannerWorker_, &ScannerWorker::scanCancelled,
             this, [this](quint32 requestId, const QString& deviceId) {
                 activeJobs_.remove(requestId);
+                if (shuttingDown_) {
+                    return;
+                }
+
                 sendScanCancelled(requestId, deviceId);
             });
 
     connect(scannerWorker_, &ScannerWorker::scanError,
             this, [this](quint32 requestId, const QString& errorText) {
-                activeJobs_.remove(requestId);
+                const std::shared_ptr<ScanJob> job = activeJobs_.take(requestId);
+                if (shuttingDown_) {
+                    return;
+                }
+
+                if (job && job->cancelled.load(std::memory_order_acquire)) {
+                    sendScanCancelled(requestId, job->deviceId);
+                    return;
+                }
+
                 sendError(requestId, errorText);
             });
 
@@ -122,7 +193,25 @@ void ClientConnection::onReadyRead()
     Protocol::MessageFrame frame;
     while (framer_.tryTake(frame)) {
         handleFrame(frame.header, frame.payload);
+        if (shuttingDown_) {
+            return;
+        }
     }
+}
+
+void ClientConnection::onSocketError(QLocalSocket::LocalSocketError error)
+{
+    if (shuttingDown_) {
+        return;
+    }
+
+    if (error != QLocalSocket::PeerClosedError && socket_) {
+        std::cerr << "Client socket error: "
+                  << socket_->errorString().toStdString()
+                  << "\n";
+    }
+
+    onDisconnected();
 }
 
 void ClientConnection::onDisconnected()
@@ -133,6 +222,11 @@ void ClientConnection::onDisconnected()
 
     shuttingDown_ = true;
     cancelAllJobs();
+
+    if (socket_) {
+        socket_->disconnect(this);
+        socket_->abort();
+    }
 
     Q_EMIT disconnected(this);
     deleteLater();
@@ -171,6 +265,11 @@ void ClientConnection::handleFrame(const Protocol::MessageHeader& header, const 
 
 void ClientConnection::handleScanDevice(quint32 requestId, const QByteArray& payload)
 {
+    if (requestId == 0 || activeJobs_.contains(requestId)) {
+        sendError(requestId, QStringLiteral("invalid or duplicate scan requestId"));
+        return;
+    }
+
     QDataStream in(payload);
     in.setByteOrder(QDataStream::BigEndian);
     in.setVersion(QDataStream::Qt_6_0);
@@ -204,8 +303,8 @@ void ClientConnection::handleScanDevice(quint32 requestId, const QByteArray& pay
     activeJobs_.insert(requestId, job);
 
     // Run the scan in the worker thread.
-    QMetaObject::invokeMethod(scannerWorker_, [this, job]() {
-        scannerWorker_->startScan(job);
+    QMetaObject::invokeMethod(scannerWorker_, [worker = scannerWorker_, job]() {
+        worker->startScan(job);
     }, Qt::QueuedConnection);
 }
 
@@ -217,7 +316,7 @@ void ClientConnection::handleCancelRequest(quint32 requestId)
         return;
     }
 
-    it.value()->cancelled.store(true, std::memory_order_relaxed);
+    it.value()->cancelled.store(true, std::memory_order_release);
 }
 
 void ClientConnection::handleListKnownDevices(quint32 requestId)
@@ -464,9 +563,14 @@ void ClientConnection::sendError(quint32 requestId, const QString& errorText)
     sendFrame(Protocol::MessageType::Error, requestId, payload);
 }
 
-bool ClientConnection::sendFrame(const Protocol::MessageType type, const quint32 requestId, const QByteArray& payload) const
+bool ClientConnection::sendFrame(const Protocol::MessageType type, const quint32 requestId, const QByteArray& payload)
 {
     if (shuttingDown_ || !socket_) {
+        return false;
+    }
+
+    if (socket_->state() != QLocalSocket::ConnectedState || !socket_->isWritable()) {
+        handleWriteFailure(QStringLiteral("socket is not connected/writable"));
         return false;
     }
 
@@ -474,11 +578,38 @@ bool ClientConnection::sendFrame(const Protocol::MessageType type, const quint32
     const qint64 written = socket_->write(bytes);
 
     if (written != bytes.size()) {
+        handleWriteFailure(socket_->errorString());
         return false;
     }
 
     socket_->flush();
     return true;
+}
+
+void ClientConnection::handleWriteFailure(const QString& reason)
+{
+    if (shuttingDown_) {
+        return;
+    }
+
+    std::cerr << "Client socket write failure ("
+              << reason.toStdString()
+              << "); disconnecting client\n";
+
+    shuttingDown_ = true;
+    cancelAllJobs();
+
+    if (socket_) {
+        socket_->disconnect(this);
+        socket_->abort();
+    }
+
+    // Defer signal/deletion so write failures inside Server::broadcast* loops
+    // never invalidate client list iteration.
+    QMetaObject::invokeMethod(this, [this]() {
+        Q_EMIT disconnected(this);
+        deleteLater();
+    }, Qt::QueuedConnection);
 }
 
 QByteArray ClientConnection::encodeFrame(Protocol::MessageType type,
@@ -509,7 +640,7 @@ void ClientConnection::cancelAllJobs()
 {
     for (auto& job : activeJobs_) {
         if (job) {
-            job->cancelled.store(true, std::memory_order_relaxed);
+            job->cancelled.store(true, std::memory_order_release);
         }
     }
 

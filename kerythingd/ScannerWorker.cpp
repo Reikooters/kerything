@@ -21,7 +21,7 @@ void ScannerWorker::startScan(std::shared_ptr<ScanJob> job)
         return;
     }
 
-    if (job->cancelled.load(std::memory_order_relaxed)) {
+    if (job->cancelled.load(std::memory_order_acquire)) {
         Q_EMIT scanCancelled(job->requestId, job->deviceId);
         return;
     }
@@ -54,43 +54,48 @@ void ScannerWorker::startScan(std::shared_ptr<ScanJob> job)
         std::chrono::milliseconds(100) // Maximum update rate: 10 times per second.
     };
 
+    QString scanErrorText;
+    bool hadError = false;
     const bool ok = ScannerHelper::scanDevice(
         jobRef->devNode,
         jobRef->fsType,
         jobRef->primaryMountPoint,
         jobRef->mountPoints,
         [this, requestId, jobRef](const std::vector<FileRecord>& fileRecordChunk) -> bool {
-            if (jobRef->cancelled.load(std::memory_order_relaxed)) {
+            if (jobRef->cancelled.load(std::memory_order_acquire)) {
                 return false;
             }
 
             Q_EMIT scanFileRecordChunkReady(requestId, fileRecordChunk);
 
-            return !jobRef->cancelled.load(std::memory_order_relaxed);
+            return !jobRef->cancelled.load(std::memory_order_acquire);
         },
         [this, requestId, jobRef](const std::vector<FileRecordNamespace>& namespaceChunk) -> bool {
-            if (jobRef->cancelled.load(std::memory_order_relaxed)) {
+            if (jobRef->cancelled.load(std::memory_order_acquire)) {
                 return false;
             }
 
             Q_EMIT scanFileRecordNamespaceChunkReady(requestId, namespaceChunk);
 
-            return !jobRef->cancelled.load(std::memory_order_relaxed);
+            return !jobRef->cancelled.load(std::memory_order_acquire);
         },
         [this, requestId, jobRef](const std::vector<char>& stringPoolChunk) -> bool {
-            if (jobRef->cancelled.load(std::memory_order_relaxed)) {
+            if (jobRef->cancelled.load(std::memory_order_acquire)) {
                 return false;
             }
 
             Q_EMIT scanStringPoolChunkReady(requestId, stringPoolChunk);
 
-            return !jobRef->cancelled.load(std::memory_order_relaxed);
+            return !jobRef->cancelled.load(std::memory_order_acquire);
         },
-        [this, requestId](const QString& errorText) {
-            Q_EMIT scanError(requestId, errorText);
+        [&scanErrorText, &hadError](const QString& errorText) {
+            if (!hadError) {
+                scanErrorText = errorText;
+                hadError = true;
+            }
         },
         [jobRef]() -> bool {
-            return jobRef->cancelled.load(std::memory_order_relaxed);
+            return jobRef->cancelled.load(std::memory_order_acquire);
         },
         [&progressReporter](const Protocol::ScanProgress& progress) {
             // Forward raw progress into the throttler.
@@ -99,10 +104,15 @@ void ScannerWorker::startScan(std::shared_ptr<ScanJob> job)
         }
     );
 
-    if (jobRef->cancelled.load(std::memory_order_relaxed)) {
+    // Error callbacks are diagnostics, not terminal events: decide the outcome
+    // only after the scanner returns, so cancellation cannot add a second one.
+    if (jobRef->cancelled.load(std::memory_order_acquire)) {
         Q_EMIT scanCancelled(requestId, jobRef->deviceId);
-    } else if (ok) {
+    } else if (ok && !hadError) {
         Q_EMIT scanCompleted(requestId, jobRef->deviceId, jobRef->devNode, jobRef->fsType);
+    } else {
+        Q_EMIT scanError(requestId, scanErrorText.isEmpty()
+            ? QStringLiteral("scan failed without an error description") : scanErrorText);
     }
 
     currentJob_.reset();

@@ -4,6 +4,7 @@
 #include "DaemonClient.h"
 
 #include <QDataStream>
+#include <QSignalBlocker>
 #include <iostream>
 
 #include "AppController.h"
@@ -76,7 +77,7 @@ bool DaemonClient::sendRequest(Protocol::MessageType type, const QByteArray& pay
 
 bool DaemonClient::cancelRequest(quint32 requestId)
 {
-    if (shuttingDown_) {
+    if (shuttingDown_ || requestId == 0) {
         return false;
     }
 
@@ -214,18 +215,17 @@ bool DaemonClient::flushOutgoingQueue()
         }
 
         const qint64 written = socket_.write(front.bytes.constData() + front.offset, remaining);
-        if (written < 0) {
+        if (written <= 0) {
             std::cerr << "Daemon socket write error: "
                       << socket_.errorString().toStdString()
                       << "\n";
-            resetConnectionState();
-            socket_.abort();
+            // A zero-byte write may never produce bytesWritten. Fail closed
+            // rather than leave the head of the queue stalled indefinitely.
+            if (connected_ || ready_) {
+                resetConnectionState();
+            }
             scheduleReconnect();
             return false;
-        }
-
-        if (written == 0) {
-            return true;
         }
 
         front.offset += static_cast<qsizetype>(written);
@@ -241,11 +241,17 @@ bool DaemonClient::flushOutgoingQueue()
 
 void DaemonClient::resetConnectionState()
 {
-    setReadyState(false);
-    setConnectedState(false);
-
+    // Close and discard old data before notifying observers. Their slots may
+    // enqueue fresh requests for the next connection.
+    {
+        const QSignalBlocker blocker(&socket_);
+        socket_.abort();
+    }
     framer_ = SocketFramer{};
     outgoingQueue_.clear();
+
+    setReadyState(false);
+    setConnectedState(false);
 }
 
 void DaemonClient::setConnectedState(bool connected)

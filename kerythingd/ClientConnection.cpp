@@ -125,7 +125,7 @@ ClientConnection::ClientConnection(QLocalSocket* socket, QObject* parent)
     connect(scannerWorker_, &ScannerWorker::scanCompleted,
             this, [this](quint32 requestId, const QString& deviceId, const QString& devNode, const QString& fsType) {
                 const std::shared_ptr<ScanJob> job = activeJobs_.take(requestId);
-                if (shuttingDown_) {
+                if (shuttingDown_ || !job) {
                     return;
                 }
 
@@ -142,8 +142,8 @@ ClientConnection::ClientConnection(QLocalSocket* socket, QObject* parent)
 
     connect(scannerWorker_, &ScannerWorker::scanCancelled,
             this, [this](quint32 requestId, const QString& deviceId) {
-                activeJobs_.remove(requestId);
-                if (shuttingDown_) {
+                const std::shared_ptr<ScanJob> job = activeJobs_.take(requestId);
+                if (shuttingDown_ || !job) {
                     return;
                 }
 
@@ -153,7 +153,7 @@ ClientConnection::ClientConnection(QLocalSocket* socket, QObject* parent)
     connect(scannerWorker_, &ScannerWorker::scanError,
             this, [this](quint32 requestId, const QString& errorText) {
                 const std::shared_ptr<ScanJob> job = activeJobs_.take(requestId);
-                if (shuttingDown_) {
+                if (shuttingDown_ || !job) {
                     return;
                 }
 

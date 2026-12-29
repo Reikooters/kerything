@@ -1420,6 +1420,7 @@ MainWindow::MainWindow(
 
     // Index Menu
     indexMenu_ = menuBar()->addMenu(QStringLiteral("Index"));
+    connect(indexMenu_, &QMenu::aboutToShow, this, &MainWindow::rebuildIndexMenu);
     indexMenu_->addAction(refreshIndexesAct);
     indexMenu_->addAction(refreshStaleIndexesAct_);
     refreshIndexMenu_ = indexMenu_->addMenu(
@@ -1485,7 +1486,11 @@ MainWindow::MainWindow(
 
         connect(controller_, &AppController::indexesChanged,
                 this, [this]() {
-                    rebuildIndexMenu();
+                    updateRefreshStaleAction();
+                    if ((indexMenu_ && indexMenu_->isVisible()) ||
+                        (refreshIndexMenu_ && refreshIndexMenu_->isVisible())) {
+                        rebuildIndexMenu();
+                    }
                 });
     }
 
@@ -2967,18 +2972,25 @@ QString MainWindow::refreshIndexMenuText(const IndexSummary& summary)
         : text;
 }
 
+void MainWindow::updateRefreshStaleAction()
+{
+    if (!refreshStaleIndexesAct_) {
+        return;
+    }
+
+    const bool hasStale = controller_ && controller_->hasStaleIndexes();
+
+    refreshStaleIndexesAct_->setEnabled(hasStale);
+    refreshStaleIndexesAct_->setToolTip(
+        hasStale
+            ? QStringLiteral("Refresh all stale indexes")
+            : QStringLiteral("No stale indexes to refresh")
+    );
+}
+
 void MainWindow::rebuildIndexMenu()
 {
-    if (refreshStaleIndexesAct_) {
-        const bool hasStale = controller_ && controller_->hasStaleIndexes();
-
-        refreshStaleIndexesAct_->setEnabled(hasStale);
-        refreshStaleIndexesAct_->setToolTip(
-            hasStale
-                ? QStringLiteral("Refresh all stale indexes")
-                : QStringLiteral("No stale indexes to refresh")
-        );
-    }
+    updateRefreshStaleAction();
 
     if (!refreshIndexMenu_) {
         return;

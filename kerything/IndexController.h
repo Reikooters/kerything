@@ -5,6 +5,7 @@
 #define KERYTHING_INDEXCONTROLLER_H
 
 #include <atomic>
+#include <bit>
 #include <execution>
 #include <functional>
 #include <iostream>
@@ -163,6 +164,7 @@ public:
 
         std::vector<char> stringPool;
         std::vector<uint64_t> deletedRecordBits;
+        std::size_t deletedRecordCount = 0;
 
         [[nodiscard]] bool hasFileRecordNamespaces() const noexcept
         {
@@ -602,8 +604,32 @@ public:
             return (deletedRecordBits[wordIdx] & mask) != 0;
         }
 
+        void recomputeDeletedRecordCount() noexcept
+        {
+            std::size_t count = 0;
+            const std::size_t totalRecords = fileRecords.size();
+            const std::size_t fullWords = totalRecords / 64;
+            const std::size_t limitWords = std::min(fullWords, deletedRecordBits.size());
+
+            for (std::size_t w = 0; w < limitWords; ++w) {
+                count += static_cast<std::size_t>(std::popcount(deletedRecordBits[w]));
+            }
+
+            const std::size_t remBits = totalRecords % 64;
+            if (remBits > 0 && fullWords < deletedRecordBits.size()) {
+                const uint64_t mask = (uint64_t{1} << remBits) - 1;
+                count += static_cast<std::size_t>(std::popcount(deletedRecordBits[fullWords] & mask));
+            }
+
+            deletedRecordCount = count;
+        }
+
         void markDeletedRecord(uint32_t recordIdx)
         {
+            if (recordIdx >= fileRecords.size()) {
+                return;
+            }
+
             const std::size_t wordIdx = recordIdx / 64;
 
             if (wordIdx >= deletedRecordBits.size()) {
@@ -612,7 +638,10 @@ public:
 
             if (wordIdx < deletedRecordBits.size()) {
                 const uint64_t mask = uint64_t{1} << (recordIdx % 64);
-                deletedRecordBits[wordIdx] |= mask;
+                if ((deletedRecordBits[wordIdx] & mask) == 0) {
+                    deletedRecordBits[wordIdx] |= mask;
+                    ++deletedRecordCount;
+                }
             }
         }
 
@@ -2545,7 +2574,14 @@ public:
     [[nodiscard]] std::optional<CoreSnapshot> coreSnapshotForDeviceId(const QString& deviceId) const;
     bool addDeviceFromCoreSnapshot(CoreSnapshot snapshot);
     [[nodiscard]] QString memoryStatsText() const;
-    [[nodiscard]] std::vector<IndexSummary> indexSummaries() const;
+    [[nodiscard]] std::vector<IndexSummary> indexSummaries(bool includeSavedIndexInfo = true) const;
+    [[nodiscard]] bool isInodeDirectChildOfParentInode(
+        const QString& deviceId,
+        quint64 fsNamespace,
+        quint64 inode,
+        quint64 parentInode,
+        quint64 parentFsNamespace = 0
+    ) const;
     LiveUpdateApplyResult applyLiveUpdateOperations(
         const QString& deviceId,
         const std::vector<LiveUpdateOperation>& operations

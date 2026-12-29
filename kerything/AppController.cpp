@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <iostream>
+#include <sys/stat.h>
 #include <QApplication>
 #include <QAction>
 #include <QDialog>
@@ -118,6 +119,12 @@ AppController::AppController(QApplication& app, QObject* parent)
     dirtyIndexSaveMaxTimer_.setInterval(10 * 60'000);
     connect(&dirtyIndexSaveMaxTimer_, &QTimer::timeout,
             this, &AppController::saveDirtyIndexesNow);
+
+    // Coalesce routine live-update summary refreshes for an open PreferencesDialog.
+    preferencesDialogRefreshTimer_.setSingleShot(true);
+    preferencesDialogRefreshTimer_.setInterval(1000);
+    connect(&preferencesDialogRefreshTimer_, &QTimer::timeout,
+            this, &AppController::updateOpenPreferencesDialog);
 
     // When another launch asks the primary instance to open a window, route that
     // request into application logic here.
@@ -737,12 +744,14 @@ bool AppController::start() {
 
                 if (indexChanged || indexHealthChanged) {
                     if (indexController_->markUpdatedByDeviceId(deviceId)) {
-                        updateOpenPreferencesDialog();
-                        Q_EMIT indexesChanged();
+                        schedulePreferencesDialogRefresh();
+                        if (indexHealthChanged) {
+                            Q_EMIT indexesChanged();
+                        }
                     }
                 }
 
-                if (indexChanged) {
+                if (indexChanged && !isBatchOnlyOwnPersistenceFiles(deviceId, operations)) {
                     markIndexDirtyForDevice(deviceId);
                 }
 
@@ -1927,7 +1936,8 @@ std::vector<IndexSummary> AppController::refreshableIndexSummaries() const
     QHash<QString, IndexSummary> summaryByDeviceId;
     QHash<QString, qsizetype> summaryOrderByDeviceId;
 
-    const std::vector<IndexSummary> summaries = indexSummaries();
+    const std::vector<IndexSummary> summaries =
+        indexController_ ? indexController_->indexSummaries(false) : std::vector<IndexSummary>{};
 
     qsizetype summaryOrder = 0;
     for (const IndexSummary& summary : summaries) {
@@ -2074,10 +2084,131 @@ void AppController::trimSortScratchAllWindows()
 
 void AppController::updateOpenPreferencesDialog()
 {
+    preferencesDialogRefreshTimer_.stop();
+
     if (preferencesDialog_) {
         preferencesDialog_->setKnownDevices(knownDevices_);
         preferencesDialog_->setIndexSummaries(indexSummaries());
     }
+}
+
+void AppController::schedulePreferencesDialogRefresh()
+{
+    if (!preferencesDialog_) {
+        return;
+    }
+
+    if (!preferencesDialogRefreshTimer_.isActive()) {
+        preferencesDialogRefreshTimer_.start();
+    }
+}
+
+void AppController::invalidatePersistenceDirCache()
+{
+    persistenceDirDev_ = 0;
+    persistenceDirInode_ = 0;
+    persistenceDirFsNamespace_ = 0;
+    persistenceDirDeviceId_.clear();
+    persistenceDirDeviceIdResolved_ = false;
+}
+
+bool AppController::isBatchOnlyOwnPersistenceFiles(
+    const QString& deviceId,
+    const std::vector<LiveUpdateOperation>& operations
+) {
+    if (!indexPersistenceManager_ || !indexController_ || deviceId.isEmpty() || operations.empty()) {
+        return false;
+    }
+
+    if (persistenceDirInode_ == 0) {
+        const QByteArray dirPath = indexPersistenceManager_->indexDirectory().toUtf8();
+        struct stat st{};
+        if (::stat(dirPath.constData(), &st) != 0) {
+            return false;
+        }
+
+        persistenceDirDev_ = static_cast<quint64>(st.st_dev);
+        persistenceDirInode_ = static_cast<quint64>(st.st_ino);
+        persistenceDirFsNamespace_ = 0;
+        persistenceDirDeviceIdResolved_ = false;
+    }
+
+    if (!persistenceDirDeviceIdResolved_) {
+        persistenceDirDeviceId_.clear();
+        persistenceDirFsNamespace_ = 0;
+
+        for (const BlockDevice& device : knownDevices_) {
+            if (!device.mounted) {
+                continue;
+            }
+
+            if (!device.mounts.empty()) {
+                for (const BlockDeviceMountInfo& mount : device.mounts) {
+                    struct stat mountSt{};
+                    if (::stat(mount.mountPoint.toUtf8().constData(), &mountSt) == 0 &&
+                        static_cast<quint64>(mountSt.st_dev) == persistenceDirDev_) {
+                        persistenceDirDeviceId_ = device.deviceId;
+                        persistenceDirFsNamespace_ = mount.btrfsRootId;
+                        break;
+                    }
+                }
+            } else {
+                for (const QString& mountPoint : device.mountPoints) {
+                    struct stat mountSt{};
+                    if (::stat(mountPoint.toUtf8().constData(), &mountSt) == 0 &&
+                        static_cast<quint64>(mountSt.st_dev) == persistenceDirDev_) {
+                        persistenceDirDeviceId_ = device.deviceId;
+                        break;
+                    }
+                }
+            }
+
+            if (!persistenceDirDeviceId_.isEmpty()) {
+                break;
+            }
+        }
+
+        persistenceDirDeviceIdResolved_ = hasReceivedKnownDevices_;
+    }
+
+    if (persistenceDirDeviceId_.isEmpty() || deviceId != persistenceDirDeviceId_) {
+        return false;
+    }
+
+    for (const LiveUpdateOperation& op : operations) {
+        switch (op.kind) {
+            case LiveUpdateOperationKind::Upsert:
+            case LiveUpdateOperationKind::DeleteEntry:
+                if (op.parentInode != persistenceDirInode_ ||
+                    (persistenceDirFsNamespace_ != 0 &&
+                     op.parentFsNamespace != persistenceDirFsNamespace_)) {
+                    return false;
+                }
+                break;
+
+            case LiveUpdateOperationKind::MetadataChanged:
+                if (persistenceDirFsNamespace_ != 0 &&
+                    op.fsNamespace != persistenceDirFsNamespace_) {
+                    return false;
+                }
+                if (op.inode != persistenceDirInode_ &&
+                    !indexController_->isInodeDirectChildOfParentInode(
+                        deviceId,
+                        op.fsNamespace,
+                        op.inode,
+                        persistenceDirInode_,
+                        persistenceDirFsNamespace_
+                    )) {
+                    return false;
+                }
+                break;
+
+            default:
+                return false;
+        }
+    }
+
+    return true;
 }
 
 void AppController::loadSavedIndexes()
@@ -2379,6 +2510,7 @@ void AppController::handleKnownDevicesUpdated(quint32 requestId, const std::vect
 
     knownDevices_ = blockDevices;
     hasReceivedKnownDevices_ = true;
+    invalidatePersistenceDirCache();
 
     // The first run device picket dialog should be shown before preferences are updated with known devices,
     // otherwise the dialog can't tell the difference between devices with existing preferences and new devices.

@@ -1968,6 +1968,7 @@ void MainWindow::refreshLiveMetadata()
     }
 
     model_->notifyRowsDataChanged(firstVisibleRow, lastVisibleRow);
+    updatePreview();
 }
 
 void MainWindow::refreshSearchHighlighting()
@@ -2752,6 +2753,19 @@ void MainWindow::updateSelectionSummary()
 }
 
 void MainWindow::updatePreview()
+{
+    if (previewUpdatePending_) {
+        return;
+    }
+    // Model resets and selection restoration must settle before inspecting selection.
+    previewUpdatePending_ = true;
+    QTimer::singleShot(0, this, [this] {
+        previewUpdatePending_ = false;
+        updateSelectedPreview();
+    });
+}
+
+void MainWindow::updateSelectedPreview()
 {
     if (!previewPane_ || !previewPane_->isVisible()) {
         return;

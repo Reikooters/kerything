@@ -151,6 +151,8 @@ private:
     QString currentMetadataText_;
     std::optional<PreviewMetadata> currentIndexedMetadata_;
     bool hasDisplayedPreview_ = false;
+    QString displayedCacheKey_;
+    QSize displayedDimensions_;
     quint64 previewGeneration_ = 0;
 
     QCache<QString, PreviewCacheEntry> memoryCache_;

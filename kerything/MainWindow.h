@@ -240,6 +240,7 @@ private:
     void rebuildIndexMenu();
     static QString refreshIndexMenuText(const IndexSummary& summary);
     void updateSelectionSummary();
+    void updateSelectedPreview();
 
     AppController* controller_ = nullptr;
     QLineEdit *searchLine_ = nullptr;
@@ -254,6 +255,7 @@ private:
     QLabel *statusLabel_ = nullptr;
     QLabel* selectionSummaryLabel_ = nullptr;
     QTimer selectionSummaryTimer_;
+    bool previewUpdatePending_ = false;
     quint64 statusMessageId_ = 0;
     QMenu* filterMenu_ = nullptr;
     QMenu* searchMenu_ = nullptr;

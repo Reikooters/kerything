@@ -301,6 +301,8 @@ void PreviewPane::clearPreview(const QString& placeholder)
     currentMetadataText_.clear();
     currentIndexedMetadata_.reset();
     hasDisplayedPreview_ = false;
+    displayedCacheKey_.clear();
+    displayedDimensions_ = {};
 
     titleLabel_->setText(QStringLiteral("<span style='word-break: break-all;'>Preview</span>"));
     titleLabel_->setToolTip(QString());
@@ -321,6 +323,8 @@ void PreviewPane::showUnmounted()
     currentMetadataText_.clear();
     currentIndexedMetadata_.reset();
     hasDisplayedPreview_ = false;
+    displayedCacheKey_.clear();
+    displayedDimensions_ = {};
 
     titleLabel_->setText(QStringLiteral("<span style='word-break: break-all;'>Preview (Unmounted)</span>"));
     titleLabel_->setToolTip(QString());
@@ -353,7 +357,7 @@ void PreviewPane::previewUrl(
     currentUrl_ = url;
     currentCacheKey_.clear();
     currentIndexedMetadata_ = indexedMetadata;
-    hasDisplayedPreview_ = false;
+    hasDisplayedPreview_ = keepDisplayed;
     preparing_ = true;
     prepared_ = {};
 
@@ -374,19 +378,17 @@ void PreviewPane::previewUrl(
         .arg(titleText.toHtmlEscaped()));
     titleLabel_->setToolTip(toolTipText);
 
-    QString metaText = indexedMetadata
-        ? generateMetadataHtml(fileInfo, indexedMetadata)
-        : QStringLiteral("Loading metadata...");
-    const bool isImage = isImageUrl(url, currentIndexedMetadata_);
-
-    if (isImage) {
-        metaText = metadataHtmlWithDimensionsPlaceholder(metaText);
-    }
-
-    currentMetadataText_ = metaText;
-    metadataLabel_->setText(metadataWithWarningIcon(metaText));
-
     if (!keepDisplayed) {
+        displayedCacheKey_.clear();
+        displayedDimensions_ = {};
+        QString metaText = indexedMetadata
+            ? generateMetadataHtml(fileInfo, indexedMetadata)
+            : QStringLiteral("Loading metadata...");
+        if (isImageUrl(url, currentIndexedMetadata_)) {
+            metaText = metadataHtmlWithDimensionsPlaceholder(metaText);
+        }
+        currentMetadataText_ = metaText;
+        metadataLabel_->setText(metadataWithWarningIcon(metaText));
         previewImageWidget_->setText(QStringLiteral("Loading preview..."));
     }
 
@@ -489,7 +491,20 @@ void PreviewPane::onDebounceTimeout()
         } else if (isImageUrl(url, currentIndexedMetadata_)) {
             currentMetadataText_ = metadataHtmlWithDimensionsUnknown(currentMetadataText_);
         }
-        metadataLabel_->setText(metadataWithWarningIcon(currentMetadataText_));
+        if (hasDisplayedPreview_ && !currentCacheKey_.isEmpty()
+            && currentCacheKey_ == displayedCacheKey_) {
+            const QString meta = prepared_.image
+                ? metadataHtmlWithDimensions(currentMetadataText_, displayedDimensions_)
+                : currentMetadataText_;
+            const QString html = metadataWithWarningIcon(meta);
+            if (metadataLabel_->text() != html) {
+                metadataLabel_->setText(html);
+            }
+            preparing_ = false;
+            return;
+        }
+        hasDisplayedPreview_ = false;
+        displayedCacheKey_.clear();
         if (!currentCacheKey_.isEmpty()) {
             if (PreviewCacheEntry* cached = memoryCache_.object(currentCacheKey_)) {
                 const QString meta = prepared_.image
@@ -499,6 +514,7 @@ void PreviewPane::onDebounceTimeout()
                 return;
             }
         }
+        metadataLabel_->setText(metadataWithWarningIcon(currentMetadataText_));
         startPreparedPreview(generation);
     });
 }
@@ -561,6 +577,8 @@ void PreviewPane::startPreparedPreview(quint64 generation)
                         const QString metadataText =
                             metadataHtmlWithDimensions(meta, *dimensions);
                         cachePreview(cacheKey, preview, false, *dimensions);
+                        displayedCacheKey_ = cacheKey;
+                        displayedDimensions_ = *dimensions;
                         metadataLabel_->setText(metadataWithWarningIcon(metadataText));
                     });
                 }
@@ -1081,6 +1099,9 @@ QString PreviewPane::metadataHtmlWithDimensionsText(const QString& metadataText,
 void PreviewPane::setPreviewContent(const QPixmap& pixmap, const QString& metadataText, bool isIcon)
 {
     hasDisplayedPreview_ = true;
+    const PreviewCacheEntry* cached = memoryCache_.object(currentCacheKey_);
+    displayedCacheKey_ = cached ? currentCacheKey_ : QString();
+    displayedDimensions_ = cached ? cached->dimensions : QSize();
     preparing_ = false;
     previewImageWidget_->setPixmap(pixmap, isIcon);
     metadataLabel_->setText(metadataWithWarningIcon(metadataText));

@@ -7,19 +7,18 @@
 #include <QCache>
 #include <QFileInfo>
 #include <QFrame>
-#include <QFutureWatcher>
 #include <QLabel>
 #include <QMimeDatabase>
 #include <QMimeType>
 #include <QPixmap>
 #include <QPointer>
 #include <QProcess>
-#include <QThreadPool>
 #include <QTimer>
 #include <QUrl>
 #include <QWidget>
 
 #include "PreviewMetadata.h"
+#include "PreviewWorkQueue.h"
 
 #ifdef KERYTHING_WITH_KF6
 #include <KFileItem>
@@ -73,28 +72,42 @@ private:
         QString metadataText;
         QImage image;
         QSize dimensions;
+        QString errorText;
         quint64 generation = 0;
     };
 
-    struct DimensionsLoadResult {
-        QUrl url;
+
+    struct PreparedPreview {
         QString cacheKey;
         QString metadataText;
-        QSize dimensions;
-        quint64 generation = 0;
+        QMimeType mime;
+        int metadataError = 0;
+        bool regular = false;
+        bool directory = false;
+        bool image = false;
+        bool video = false;
+        bool audio = false;
+        QString thumbnailer;
+        QString ffmpeg;
+#ifdef KERYTHING_WITH_KF6
+        KFileItem item;
+#endif
     };
+
+    void startPreparedPreview(quint64 generation);
 
     static const QMimeDatabase& mimeDatabase();
     void setPreviewContent(const QPixmap& pixmap, const QString& metadataText, bool isIcon);
     static QString generateMetadataHtml(const QFileInfo& fileInfo);
     static QString generateMetadataHtml(
         const QFileInfo& fileInfo,
-        const std::optional<PreviewMetadata>& indexedMetadata = std::nullopt
+        const std::optional<PreviewMetadata>& indexedMetadata
     );
     static QString generateMetadataHtmlWithOptionalDimensions(
         const QFileInfo& fileInfo,
         const std::optional<QString>& dimensionsText,
-        const std::optional<PreviewMetadata>& indexedMetadata = std::nullopt
+        const std::optional<PreviewMetadata>& indexedMetadata = std::nullopt,
+        bool liveMetadataAvailable = true
     );
     static QString dimensionsTextForSize(const QSize& dimensions);
     static QString metadataHtmlWithDimensions(const QString& metadataText, const QSize& dimensions);
@@ -111,18 +124,14 @@ private:
         const QString& program,
         const QStringList& args
     );
-    void showThemeIcon(const QUrl& url, const QString& meta, quint64 generation);
+    void showThemeIcon(const QUrl& url, const QString& meta, quint64 generation, bool cache = true);
     void cancelCurrentJob(bool forceImmediate = false);
     void cancelImageLoad();
-    void cancelDimensionsLoad();
     void cachePreview(const QString& cacheKey, const QPixmap& pixmap, bool isIcon, const QSize& dimensions = {});
-    QString previewCacheKey(
-        const QUrl& url,
-        const std::optional<PreviewMetadata>& indexedMetadata = std::nullopt
-    ) const;
+    static QString previewCacheKey(const QUrl& url, int targetWidth, int* metadataError = nullptr);
     int previewTargetWidth() const;
     static int pixmapCacheCostKiB(const QPixmap& pixmap);
-    static QSize imageDimensions(const QUrl& url);
+    static QSize imageDimensions(const QUrl& url, const PreviewWorkQueue::Cancellation& cancelled);
     static bool isImageUrl(
         const QUrl& url,
         const std::optional<PreviewMetadata>& indexedMetadata = std::nullopt
@@ -145,14 +154,14 @@ private:
     quint64 previewGeneration_ = 0;
 
     QCache<QString, PreviewCacheEntry> memoryCache_;
-    QThreadPool previewPool_;
+    PreviewWorkQueue previewWork_;
+    PreparedPreview prepared_;
+    bool preparing_ = false;
 
 #ifdef KERYTHING_WITH_KF6
     QPointer<KIO::PreviewJob> currentJob_;
 #endif
     QPointer<QProcess> currentProcess_;
-    QPointer<QFutureWatcher<ImageLoadResult>> imageLoadWatcher_;
-    QPointer<QFutureWatcher<DimensionsLoadResult>> dimensionsLoadWatcher_;
 };
 
 #endif // KERYTHING_PREVIEWPANE_H

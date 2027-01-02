@@ -14,6 +14,8 @@ struct PreviewMetadata {
     quint64 modificationTime = 0;
     bool isDirectory = false;
     bool isSymlink = false;
+
+    bool operator==(const PreviewMetadata&) const = default;
 };
 
 #endif // KERYTHING_PREVIEWMETADATA_H

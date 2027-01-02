@@ -4,7 +4,9 @@
 #include "DaemonClient.h"
 
 #include <QDataStream>
+#include <QElapsedTimer>
 #include <QSignalBlocker>
+#include <algorithm>
 #include <iostream>
 
 #include "AppController.h"
@@ -14,6 +16,8 @@ DaemonClient::DaemonClient(AppController* controller, QObject* parent)
     : QObject(parent),
       controller_(controller)
 {
+    socket_.setReadBufferSize(8 * 1024 * 1024);
+
     connect(&socket_, &QLocalSocket::connected, this, &DaemonClient::onConnected);
     connect(&socket_, &QLocalSocket::disconnected, this, &DaemonClient::onDisconnected);
     connect(&socket_, &QLocalSocket::readyRead, this, &DaemonClient::onReadyRead);
@@ -24,12 +28,18 @@ DaemonClient::DaemonClient(AppController* controller, QObject* parent)
     connect(&reconnectTimer_, &QTimer::timeout,
             this, &DaemonClient::tryConnect);
 
+    drainTimer_.setSingleShot(true);
+    drainTimer_.setInterval(0);
+    connect(&drainTimer_, &QTimer::timeout,
+            this, &DaemonClient::drainIncomingData);
+
     tryConnect();
 }
 
 DaemonClient::~DaemonClient() {
     shuttingDown_ = true;
     reconnectTimer_.stop();
+    drainTimer_.stop();
     connected_ = false;
     ready_ = false;
 
@@ -149,22 +159,24 @@ void DaemonClient::onDisconnected()
         return;
     }
 
-    resetConnectionState();
+    drainRemainingBeforeDisconnect();
+    if (shuttingDown_) {
+        return;
+    }
+
+    if (connected_ || ready_) {
+        resetConnectionState();
+    }
     scheduleReconnect();
 }
 
 void DaemonClient::onReadyRead()
 {
-    if (shuttingDown_) {
+    if (shuttingDown_ || !connected_ || drainTimer_.isActive()) {
         return;
     }
 
-    framer_.append(socket_.readAll());
-
-    Protocol::MessageFrame frame;
-    while (framer_.tryTake(frame)) {
-        handleMessage(frame.header, frame.payload);
-    }
+    drainIncomingData();
 }
 
 void DaemonClient::onBytesWritten(qint64 bytes)
@@ -176,7 +188,108 @@ void DaemonClient::onBytesWritten(qint64 bytes)
     }
 }
 
-void DaemonClient::onError(QLocalSocket::LocalSocketError)
+void DaemonClient::drainIncomingData()
+{
+    if (shuttingDown_ || !connected_) {
+        return;
+    }
+
+    static constexpr qint64 MaxSocketReadChunkBytes = 4 * 1024 * 1024;
+    static constexpr int MaxFramesPerSlice = 8;
+    static constexpr qint64 MaxSliceMs = 8;
+
+    QElapsedTimer sliceTimer;
+    sliceTimer.start();
+
+    Protocol::MessageFrame frame;
+    int framesProcessed = 0;
+    bool yieldedEarly = false;
+
+    while (!shuttingDown_ && connected_) {
+        Protocol::FrameParseStatus status = Protocol::FrameParseStatus::Incomplete;
+        if (framer_.tryTake(frame, &status)) {
+            handleMessage(frame.header, frame.payload);
+            ++framesProcessed;
+
+            if (shuttingDown_ || !connected_) {
+                return;
+            }
+
+            if (framesProcessed >= MaxFramesPerSlice || sliceTimer.elapsed() >= MaxSliceMs) {
+                yieldedEarly = true;
+                break;
+            }
+
+            continue;
+        }
+
+        if (status != Protocol::FrameParseStatus::Incomplete) {
+            std::cerr << "Daemon protocol framing error status="
+                      << static_cast<unsigned>(status) << "\n";
+            resetConnectionState();
+            scheduleReconnect();
+            return;
+        }
+
+        const qint64 available = socket_.bytesAvailable();
+        if (available <= 0) {
+            break;
+        }
+
+        const QByteArray chunk = socket_.read(std::min<qint64>(available, MaxSocketReadChunkBytes));
+        if (chunk.isEmpty()) {
+            break;
+        }
+
+        framer_.append(chunk);
+
+        if (sliceTimer.elapsed() >= MaxSliceMs) {
+            yieldedEarly = true;
+            break;
+        }
+    }
+
+    if (!shuttingDown_ && connected_ && yieldedEarly && !drainTimer_.isActive()) {
+        drainTimer_.start();
+    }
+}
+
+void DaemonClient::drainRemainingBeforeDisconnect()
+{
+    if (shuttingDown_ || !connected_) {
+        return;
+    }
+
+    drainTimer_.stop();
+
+    // Drain any bytes and complete frames already delivered before tearing down
+    // connection state, so a disconnect right after ScanCompleted cannot drop it.
+    Protocol::MessageFrame frame;
+    while (!shuttingDown_ && connected_) {
+        Protocol::FrameParseStatus status = Protocol::FrameParseStatus::Incomplete;
+        if (framer_.tryTake(frame, &status)) {
+            handleMessage(frame.header, frame.payload);
+            continue;
+        }
+
+        if (status != Protocol::FrameParseStatus::Incomplete) {
+            break;
+        }
+
+        if (socket_.bytesAvailable() <= 0) {
+            break;
+        }
+
+        const QByteArray remaining = socket_.readAll();
+        if (remaining.isEmpty()) {
+            break;
+        }
+
+        framer_.append(remaining);
+    }
+}
+
+void DaemonClient::onError(QLocalSocket::LocalSocketError error)
 {
     if (shuttingDown_) {
         return;
@@ -189,11 +302,20 @@ void DaemonClient::onError(QLocalSocket::LocalSocketError)
         return;
     }
 
+    if (error == QLocalSocket::PeerClosedError) {
+        drainRemainingBeforeDisconnect();
+        if (shuttingDown_) {
+            return;
+        }
+    }
+
     std::cerr << "Daemon socket error: "
               << socket_.errorString().toStdString()
               << "\n";
 
-    resetConnectionState();
+    if (connected_ || ready_) {
+        resetConnectionState();
+    }
     scheduleReconnect();
 }
 
@@ -241,13 +363,14 @@ bool DaemonClient::flushOutgoingQueue()
 
 void DaemonClient::resetConnectionState()
 {
+    drainTimer_.stop();
     // Close and discard old data before notifying observers. Their slots may
     // enqueue fresh requests for the next connection.
     {
         const QSignalBlocker blocker(&socket_);
         socket_.abort();
     }
-    framer_ = SocketFramer{};
+    framer_.clear();
     outgoingQueue_.clear();
 
     setReadyState(false);

@@ -11,11 +11,16 @@
 class SocketFramer {
 public:
     void append(const QByteArray& data);
-    bool tryTake(Protocol::MessageFrame& frame);
-    [[nodiscard]] bool hasBufferedData() const;
+    bool tryTake(Protocol::MessageFrame& frame, Protocol::FrameParseStatus* statusOut = nullptr);
+    void clear();
+    [[nodiscard]] bool hasBufferedData() const noexcept;
 
 private:
+    void compact();
+    void compactIfNeeded();
+
     QByteArray buffer_;
+    qsizetype readOffset_ = 0;
 };
 
 #endif //KERYTHING_SOCKETFRAMER_H

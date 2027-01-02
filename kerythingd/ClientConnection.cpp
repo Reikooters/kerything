@@ -191,11 +191,20 @@ void ClientConnection::onReadyRead()
     framer_.append(socket_->readAll());
 
     Protocol::MessageFrame frame;
-    while (framer_.tryTake(frame)) {
+    Protocol::FrameParseStatus status = Protocol::FrameParseStatus::Incomplete;
+    while (framer_.tryTake(frame, &status)) {
         handleFrame(frame.header, frame.payload);
         if (shuttingDown_) {
             return;
         }
+    }
+
+    if (status != Protocol::FrameParseStatus::Incomplete &&
+        status != Protocol::FrameParseStatus::Ok) {
+        std::cerr << "Client protocol framing error status="
+                  << static_cast<unsigned>(status)
+                  << "; closing connection\n";
+        onDisconnected();
     }
 }
 
@@ -574,7 +583,11 @@ bool ClientConnection::sendFrame(const Protocol::MessageType type, const quint32
         return false;
     }
 
-    const QByteArray bytes = encodeFrame(type, requestId, payload);
+    const QByteArray bytes = Protocol::packMessage(type, requestId, payload);
+    if (bytes.isEmpty()) {
+        return false;
+    }
+
     const qint64 written = socket_->write(bytes);
 
     if (written != bytes.size()) {
@@ -610,30 +623,6 @@ void ClientConnection::handleWriteFailure(const QString& reason)
         Q_EMIT disconnected(this);
         deleteLater();
     }, Qt::QueuedConnection);
-}
-
-QByteArray ClientConnection::encodeFrame(Protocol::MessageType type,
-                                        quint32 requestId,
-                                        const QByteArray& payload) const
-{
-    Protocol::MessageHeader header{};
-    header.type = static_cast<quint16>(type);
-    header.requestId = requestId;
-    header.payloadSize = static_cast<quint32>(payload.size());
-
-    QByteArray bytes;
-    QDataStream out(&bytes, QIODevice::WriteOnly);
-    out.setByteOrder(QDataStream::BigEndian);
-    out.setVersion(QDataStream::Qt_6_0);
-
-    out << header.magic
-        << header.version
-        << header.type
-        << header.requestId
-        << header.payloadSize;
-
-    bytes.append(payload);
-    return bytes;
 }
 
 void ClientConnection::cancelAllJobs()

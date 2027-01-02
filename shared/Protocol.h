@@ -5,10 +5,14 @@
 #define KERYTHING_PROTOCOL_H
 
 #include <QtCore/QByteArray>
+#include <QtCore/QByteArrayView>
 #include <QtCore/QDataStream>
+#include <QtCore/QtEndian>
 #include <QtCore/QString>
 #include <QtCore/QStringList>
 
+#include <cstring>
+#include <limits>
 #include <optional>
 #include <tuple>
 #include <vector>
@@ -21,7 +25,18 @@ namespace Protocol {
 static constexpr quint32 Magic = 0x4B455259; // 'KERY'
 static constexpr quint16 Version = 3;
 static constexpr int HeaderSize = 16;
+static constexpr quint32 MaxPayloadSize = 64u * 1024u * 1024u;
 static const QString ServerName = "/run/kerythingd/kerythingd.sock";
+
+static_assert(HeaderSize == 16);
+
+enum class FrameParseStatus : quint8 {
+    Ok,
+    Incomplete,
+    InvalidMagic,
+    UnsupportedVersion,
+    PayloadTooLarge
+};
 
 enum class MessageType : quint16 {
     Ready = 1,
@@ -87,56 +102,106 @@ struct ScanProgress {
     }
 };
 
-inline QByteArray packMessage(MessageType type, quint32 requestId, const QByteArray& payload)
+inline void writeHeader(
+    uchar* dst,
+    MessageType type,
+    quint32 requestId,
+    quint32 payloadSize
+) noexcept {
+    qToBigEndian<quint32>(Magic, dst + 0);
+    qToBigEndian<quint16>(Version, dst + 4);
+    qToBigEndian<quint16>(static_cast<quint16>(type), dst + 6);
+    qToBigEndian<quint32>(requestId, dst + 8);
+    qToBigEndian<quint32>(payloadSize, dst + 12);
+}
+
+inline void readHeader(const uchar* src, MessageHeader& header) noexcept
 {
-    QByteArray out;
-    QDataStream stream(&out, QIODeviceBase::WriteOnly);
-    stream.setByteOrder(QDataStream::BigEndian);
-    stream.setVersion(QDataStream::Qt_6_0);
+    header.magic = qFromBigEndian<quint32>(src + 0);
+    header.version = qFromBigEndian<quint16>(src + 4);
+    header.type = qFromBigEndian<quint16>(src + 6);
+    header.requestId = qFromBigEndian<quint32>(src + 8);
+    header.payloadSize = qFromBigEndian<quint32>(src + 12);
+}
 
-    const quint32 magic = Magic;
-    const quint16 version = Version;
-    const quint16 msgType = static_cast<quint16>(type);
-    const quint32 payloadSize = static_cast<quint32>(payload.size());
+inline QByteArray packMessage(MessageType type, quint32 requestId, QByteArrayView payload)
+{
+    if (payload.size() < 0 || static_cast<quint64>(payload.size()) > MaxPayloadSize) {
+        return {};
+    }
 
-    stream << magic
-           << version
-           << msgType
-           << requestId
-           << payloadSize;
+    QByteArray out(HeaderSize + payload.size(), Qt::Uninitialized);
+    writeHeader(
+        reinterpret_cast<uchar*>(out.data()),
+        type,
+        requestId,
+        static_cast<quint32>(payload.size())
+    );
 
-    out.append(payload);
+    if (!payload.isEmpty()) {
+        std::memcpy(
+            out.data() + HeaderSize,
+            payload.data(),
+            static_cast<std::size_t>(payload.size())
+        );
+    }
+
     return out;
 }
 
-inline bool tryParseFrame(QByteArray& buffer, MessageFrame& frame)
-{
-    if (buffer.size() < HeaderSize) {
-        return false;
+inline FrameParseStatus tryParseFrameAt(
+    const QByteArray& buffer,
+    qsizetype& readOffset,
+    MessageFrame& frame
+) {
+    if (readOffset < 0 || readOffset > buffer.size()) {
+        return FrameParseStatus::InvalidMagic;
     }
 
-    QDataStream stream(buffer);
-    stream.setByteOrder(QDataStream::BigEndian);
-    stream.setVersion(QDataStream::Qt_6_0);
-
-    stream >> frame.header.magic
-           >> frame.header.version
-           >> frame.header.type
-           >> frame.header.requestId
-           >> frame.header.payloadSize;
-
-    if (frame.header.magic != Magic || frame.header.version != Version) {
-        return false;
+    const qsizetype available = buffer.size() - readOffset;
+    if (available < HeaderSize) {
+        return FrameParseStatus::Incomplete;
     }
 
-    const int totalSize = HeaderSize + static_cast<int>(frame.header.payloadSize);
-    if (buffer.size() < totalSize) {
-        return false;
+    MessageHeader header{};
+    const uchar* base = reinterpret_cast<const uchar*>(buffer.constData() + readOffset);
+    readHeader(base, header);
+
+    if (header.magic != Magic) {
+        return FrameParseStatus::InvalidMagic;
     }
 
-    frame.payload = buffer.mid(HeaderSize, frame.header.payloadSize);
-    buffer.remove(0, totalSize);
-    return true;
+    if (header.version != Version) {
+        return FrameParseStatus::UnsupportedVersion;
+    }
+
+    if (header.payloadSize > MaxPayloadSize) {
+        return FrameParseStatus::PayloadTooLarge;
+    }
+
+    const quint64 totalSize64 =
+        static_cast<quint64>(HeaderSize) + static_cast<quint64>(header.payloadSize);
+    if (totalSize64 > static_cast<quint64>(std::numeric_limits<qsizetype>::max())) {
+        return FrameParseStatus::PayloadTooLarge;
+    }
+
+    if (static_cast<quint64>(available) < totalSize64) {
+        return FrameParseStatus::Incomplete;
+    }
+
+    frame.header = header;
+    const qsizetype payloadSize = static_cast<qsizetype>(header.payloadSize);
+    frame.payload.resize(payloadSize);
+    if (payloadSize > 0) {
+        std::memcpy(
+            frame.payload.data(),
+            buffer.constData() + readOffset + HeaderSize,
+            static_cast<std::size_t>(payloadSize)
+        );
+    }
+
+    readOffset += static_cast<qsizetype>(totalSize64);
+    return FrameParseStatus::Ok;
 }
 
 inline QByteArray makeKnownDevicesPayload(const std::vector<BlockDevice>& devices)
